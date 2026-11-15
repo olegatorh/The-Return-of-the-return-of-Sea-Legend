@@ -25,6 +25,28 @@ static class IslandSmooth
     const float Relief = 0.9f;
     static readonly Vector3 ReliefSun = new Vector3(-0.45f, 0.75f, 0.35f).Normalized();
 
+    /// <summary>Baked light of the evening/night lighting sets is very dark (an island looked like a black silhouette): the darker the island's mean light, the more its
+    /// colours are lifted by a gamma below 1 (day sets, mean light above ~0.55, stay as they were). SEADOGS_NODARKLIFT=1 switches it off.</summary>
+    static float Gamma = 1f;
+    static Color Floor => new Color(0.13f, 0.10f, 0.11f) * ((1f - Gamma) / 0.45f);       // fully black shaded vertices stay readable too
+    static float DarkLiftGamma(Node3D island)
+    {
+        if (System.Environment.GetEnvironmentVariable("SEADOGS_NODARKLIFT") == "1") return 1f;
+        double sum = 0; long cnt = 0;
+        foreach (var mi in island.GetChildren().OfType<MeshInstance3D>())
+        {
+            if (mi.Mesh is not ArrayMesh am || am.GetSurfaceCount() != 1) continue;
+            var arr = am.SurfaceGetArrays(0);
+            if (arr[(int)Mesh.ArrayType.Color].VariantType == Variant.Type.Nil) continue;
+            foreach (var c in arr[(int)Mesh.ArrayType.Color].AsColorArray()) { sum += 0.3 * c.R + 0.59 * c.G + 0.11 * c.B; cnt++; }
+        }
+        if (cnt == 0) return 1f;
+        float mean = (float)(sum / cnt);
+        float g = 1f - 0.45f * Math.Clamp((0.55f - mean) / 0.3f, 0f, 1f);
+        GD.Print($"[island] baked light mean {mean:0.00} -> lift gamma {g:0.00}");
+        return g;
+    }
+
     sealed class MeshData
     {
         public List<Vector3> P = new(); public List<Vector2> UV = new(); public List<Color> C = new(); public List<int> W = new();
@@ -37,6 +59,7 @@ static class IslandSmooth
     {
         if (Rough || !hasColors) return;
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        Gamma = DarkLiftGamma(island);
         int before = 0, after = 0, done = 0;
         foreach (var mi in island.GetChildren().OfType<MeshInstance3D>())
         {
@@ -125,7 +148,7 @@ static class IslandSmooth
             uv2[i] = new Vector2(pos[i].X, pos[i].Z) / DetailMetres;
             float k = 1f - Relief * 0.5f + Relief * Math.Max(0f, nn.Dot(ReliefSun));
             var c = md.C[i];
-            cols[i] = new Color(Math.Min(c.R * k, 1f), Math.Min(c.G * k, 1f), Math.Min(c.B * k, 1f));
+            cols[i] = Gamma < 1f ? new Color(Math.Min(MathF.Pow(Math.Min(c.R * k, 1f), Gamma) + Floor.R, 1f), Math.Min(MathF.Pow(Math.Min(c.G * k, 1f), Gamma) + Floor.G, 1f), Math.Min(MathF.Pow(Math.Min(c.B * k, 1f), Gamma) + Floor.B, 1f)) : new Color(Math.Min(c.R * k, 1f), Math.Min(c.G * k, 1f), Math.Min(c.B * k, 1f));
         }
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
