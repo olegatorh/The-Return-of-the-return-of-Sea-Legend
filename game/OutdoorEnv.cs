@@ -100,8 +100,8 @@ public partial class OutdoorEnv : Node3D
             if (cam != null)
             {
                 // the wave grid follows the camera in whole 5 m steps (the waves are a function of the world position, so the surface does not swim)
-                sea.GlobalPosition = new Vector3(MathF.Round(cam.GlobalPosition.X / 5f) * 5f, 0, MathF.Round(cam.GlobalPosition.Z / 5f) * 5f);
-                if (seaFar != null) seaFar.GlobalPosition = new Vector3(sea.GlobalPosition.X, 0f, sea.GlobalPosition.Z);
+                sea.GlobalPosition = new Vector3(MathF.Round(cam.GlobalPosition.X / 5f) * 5f, OnLand ? LocationWater.SurfaceY : 0f, MathF.Round(cam.GlobalPosition.Z / 5f) * 5f);
+                if (seaFar != null) seaFar.GlobalPosition = new Vector3(sea.GlobalPosition.X, sea.GlobalPosition.Y, sea.GlobalPosition.Z);
             }
             if (farMat != null) SetSeaParams(farMat, root, it, true);
             float density = root.Find("Fog.Density", false)?.Value is { } d && float.TryParse(d, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var dv) ? dv : 0.001f;
@@ -313,7 +313,7 @@ void fragment() { ALBEDO = fog_col.rgb; ALPHA = a * fog_col.a; }";
             m.SetShaderParameter("debug_depth", System.Environment.GetEnvironmentVariable("SEADOGS_WATERDBG") == "1" ? 1f : 0f);
             m.SetShaderParameter("use_screen", !far && !SeaSurface.NoScreen);
             m.SetShaderParameter("detail", OnLand ? 1.9f : 1.0f);
-            m.SetShaderParameter("shore_end", OnLand ? 1.5f : 2.2f);
+            m.SetShaderParameter("shore_end", OnLand ? 0.6f : 2.2f);
             m.SetShaderParameter("shore_gain", OnLand ? 0.85f : 1.0f);
             m.SetShaderParameter("shallow_color", new Color(Math.Min(1f, water.R * 2f + 0.06f), Math.Min(1f, water.G * 2.6f + 0.2f), Math.Min(1f, water.B * 2.2f + 0.2f)));
         }

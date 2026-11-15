@@ -32,7 +32,7 @@ public partial class LocationView : Node3D
     readonly List<(List<StandardMaterial3D> mats, Vector2 speed)> sliders = new();
     float animTime;
 
-    public LocationView(Interp it, Entity ent) { this.it = it; Ent = ent; Name = "Location"; LandFlags.EnsureEntity(it); }
+    public LocationView(Interp it, Entity ent) { this.it = it; Ent = ent; Name = "Location"; LocationWater.SurfaceY = 0f; LandFlags.EnsureEntity(it); }
 
     /// <summary>Interiors have no weather (loc.environment.weather != "true"): the characters get an indoor ambient.</summary>
     public bool Indoor => Ent.Root.Find("environment.weather", false)?.Value != "true";
@@ -224,6 +224,9 @@ public partial class LocationView : Node3D
         if (foamModel) LocationWater.PrepareSeabed(node);   // shore/sea-bottom mesh under the sea: feeds the water shader's depth (colour, shore foam)
         // the "<model>_l" file only carries the locator labels; its stub geometry (one triangle with the "govno.tga" placeholder texture) is never drawn
         if (name.EndsWith("_l", StringComparison.OrdinalIgnoreCase) && System.Environment.GetEnvironmentVariable("SEADOGS_SHOWLOC") == null) node.Visible = false;
+        if (System.Environment.GetEnvironmentVariable("SEADOGS_WATERDBG") == "1")
+            foreach (var c in node.GetChildren())
+                if (c is MeshInstance3D dm && dm.Mesh != null) GD.Print($"[mesh] {name}/{dm.Name}: aabb y {dm.Mesh.GetAabb().Position.Y:0.00}..{dm.Mesh.GetAabb().End.Y:0.00} x {dm.Mesh.GetAabb().Position.X:0.0}..{dm.Mesh.GetAabb().End.X:0.0} z {dm.Mesh.GetAabb().Position.Z:0.0}..{dm.Mesh.GetAabb().End.Z:0.0}");
         AddChild(node);
         // collision for the follow camera (it must not look through walls): triangle meshes of the visible parts, no characters
         if (node.Visible && !foamModel && !name.EndsWith("_l", StringComparison.OrdinalIgnoreCase))
