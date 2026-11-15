@@ -684,7 +684,7 @@ public partial class XView : Control
         string key = Ent.Root.Find("title", false)?.Value ?? "";
         var lab = new Label
         {
-            Text = key.Length == 0 ? "" : Tr(key),
+            Text = key.Length == 0 ? "" : key[0] == '#' ? key.Substring(1) : Tr(key),     // original xi_title: "#text" is shown literally
             Size = box.Size,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
