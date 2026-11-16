@@ -189,6 +189,7 @@ void fragment() {
         SplashSync(cam, dt, drops, rain != null && rainBlend > 0.05f);
         LensSync(rain != null ? Math.Clamp(drops / 6000f, 0.12f, 0.6f) * rainBlend * 0.7f : 0f);
         RainbowSync(rainEnt, cam);
+        NightGrade.Update(LocationLamps.Hour(it), Indoor);
         TintSync(dt);
         NightSync(it, cam);
         // ---- tornado (entity "Tornado": the script gives only the size; the engine moves it and reports the position with the event TornadoDamage)

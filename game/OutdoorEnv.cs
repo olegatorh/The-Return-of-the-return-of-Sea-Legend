@@ -20,6 +20,7 @@ public partial class OutdoorEnv : Node3D
     ShaderMaterial? seaMat, farMat;
     MeshInstance3D? seaFar;
     WorldEnvironment? world;
+    public static Godot.Environment? Current;        // the scene environment (SunShadows sets its ambient light)
     float time;
 
     static Color Rgb(string? v, Color def)
@@ -336,16 +337,18 @@ void fragment() { ALBEDO = fog_col.rgb; ALPHA = a * fog_col.a; }";
             AddChild(world);
         }
         var env = world.Environment;
+        Current = env;
         env.BackgroundMode = Godot.Environment.BGMode.Color;
         env.BackgroundColor = fog;
         env.FogEnabled = true;
         env.FogLightColor = fog;
         env.FogDensity = density;
         env.FogSkyAffect = 0f;
+        if (ModelFactory.ForwardPlus) { env.AmbientLightSource = Godot.Environment.AmbientSource.Color; env.AmbientLightColor = Colors.White; env.AmbientLightEnergy = 1f; }      // the shaded characters at sea (CharShading in Forward+) need it
         // Forward+ only (the Compatibility renderer has no screen-space effects): ambient occlusion darkens corners, under eaves, round roots and feet
         if (RenderingServer.GetCurrentRenderingMethod() == "forward_plus" && System.Environment.GetEnvironmentVariable("SEADOGS_NOSSAO") == null)
         {
-            env.SsaoEnabled = true; env.SsaoRadius = 1.2f; env.SsaoIntensity = 2.0f; env.SsaoPower = 1.6f; env.SsaoDetail = 0.5f;
+            env.SsaoEnabled = true; env.SsaoRadius = 1.0f; env.SsaoIntensity = 0.8f; env.SsaoPower = 1.0f; env.SsaoDetail = 0.4f;
         }
     }
 

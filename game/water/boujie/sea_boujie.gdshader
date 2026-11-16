@@ -52,6 +52,7 @@ uniform vec3 far_hole = vec3(0.0, 0.0, -1.0);   // far plane only: x, z of the n
 uniform float detail = 1.0;          // ripple strength (bump map + chop) for a close view
 
 uniform vec3 shallow_color = vec3(0.12, 0.42, 0.45);
+global uniform float night_dark;     // NightGrade: the night light multiplier (1 by day)
 global uniform float lin;             // 1 under Forward+ (linear lighting): the plain (non source_color) colours and the sky texture are sRGB values and are linearised
 vec3 to_lin(vec3 c) { return mix(c, pow(max(c, vec3(0.0)), vec3(2.2)), lin); }
 uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear_mipmap;
@@ -205,6 +206,7 @@ void fragment() {
     float fa = clamp(max(foam, shore), 0.0, 1.0);
     col = mix(col, pena_color * (0.85 + 0.45 * lit), fa);
 
+    col *= night_dark;
     float fg = 1.0 - exp(-dist * fog_density);
     col = mix(col, fog_color, clamp(fg, 0.0, 1.0));
     if (debug_depth > 0.5) col = vec3(shore, clamp(zd / 10.0, 0.0, 1.0), 0.0);

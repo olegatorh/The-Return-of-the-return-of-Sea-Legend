@@ -48,7 +48,7 @@ public partial class WeatherFx
             {
                 int cnt = mesh.GetSurfaceCount();
                 for (int s = 0; s < cnt; s++)
-                    if (mi.GetActiveMaterial(s) is StandardMaterial3D { VertexColorUseAsAlbedo: true } m && tintSet.Add(m)) { tintMats.Add(m); m.AlbedoColor = tintCur; }
+                    if (mi.GetActiveMaterial(s) is StandardMaterial3D { VertexColorUseAsAlbedo: true } m && tintSet.Add(m)) { tintMats.Add(m); m.AlbedoColor = LastTint; }
             }
             foreach (var c in n.GetChildren()) stack.Push(c);
         }
@@ -62,18 +62,29 @@ public partial class WeatherFx
 
     void TintSync(float dt)
     {
-        if (!wxHas || wxWeather == null || System.Environment.GetEnvironmentVariable("SEADOGS_NOTINT") != null) { if (tintHasRef || tintMats.Count > 0) ResetTint(); return; }
-        var L = LightOf(wxWeather);
-        if (!tintHasRef) { tintRef = L; tintHasRef = true; tintCur = tintApplied = Colors.White; tintScan = 0f; }
+        bool wx = wxHas && wxWeather != null && System.Environment.GetEnvironmentVariable("SEADOGS_NOTINT") == null;
+        float nf = NightGrade.AlbedoFactor;           // the night grading (1 by day): also darkens the baked light of interiors, which have no weather record
+        if (!wx && nf > 0.995f) { if (tintHasRef || tintMats.Count > 0) ResetTint(); return; }
+        if (wx)
+        {
+            var L = LightOf(wxWeather!);
+            if (!tintHasRef) { tintRef = L; tintHasRef = true; tintCur = tintApplied = Colors.White; tintScan = 0f; }
+            tintTarget = new Color(Math.Clamp((L.R + 0.02f) / (tintRef.R + 0.02f), 0.15f, 1.6f), Math.Clamp((L.G + 0.02f) / (tintRef.G + 0.02f), 0.15f, 1.6f), Math.Clamp((L.B + 0.02f) / (tintRef.B + 0.02f), 0.15f, 1.6f));
+        }
+        else
+        {
+            if (!tintHasRef) { tintHasRef = true; tintCur = tintApplied = Colors.White; tintScan = 0f; }
+            tintTarget = Colors.White;
+        }
         tintScan -= dt;
         if (tintScan <= 0f) { tintScan = 3f; tintMats.RemoveAll(m => !GodotObject.IsInstanceValid(m)); tintSet.RemoveWhere(m => !GodotObject.IsInstanceValid(m)); GatherTint(); }
-        tintTarget = new Color(Math.Clamp((L.R + 0.02f) / (tintRef.R + 0.02f), 0.15f, 1.6f), Math.Clamp((L.G + 0.02f) / (tintRef.G + 0.02f), 0.15f, 1.6f), Math.Clamp((L.B + 0.02f) / (tintRef.B + 0.02f), 0.15f, 1.6f));
         tintCur = tintCur.Lerp(tintTarget, 1f - MathF.Exp(-dt / 2.5f));
-        LastTint = tintCur;
-        if (MathF.Abs(tintCur.R - tintApplied.R) + MathF.Abs(tintCur.G - tintApplied.G) + MathF.Abs(tintCur.B - tintApplied.B) > 0.006f)
+        var eff = new Color(tintCur.R * nf, tintCur.G * nf, tintCur.B * nf, tintCur.A);
+        LastTint = eff;
+        if (MathF.Abs(eff.R - tintApplied.R) + MathF.Abs(eff.G - tintApplied.G) + MathF.Abs(eff.B - tintApplied.B) > 0.006f)
         {
-            tintApplied = tintCur;
-            foreach (var m in tintMats) if (GodotObject.IsInstanceValid(m)) m.AlbedoColor = tintCur;
+            tintApplied = eff;
+            foreach (var m in tintMats) if (GodotObject.IsInstanceValid(m)) m.AlbedoColor = eff;
         }
     }
 

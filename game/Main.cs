@@ -120,6 +120,7 @@ public partial class Main : Node
     public override void _Ready()
     {
         // Forward+ lights in linear space and sRGB-encodes the result; shaders with plain (non source_color) colours read this switch ("lin")
+        RenderingServer.GlobalShaderParameterAdd("night_dark", RenderingServer.GlobalShaderParameterType.Float, 1.0f);
         RenderingServer.GlobalShaderParameterAdd("lin", RenderingServer.GlobalShaderParameterType.Float, RenderingServer.GetCurrentRenderingMethod() == "forward_plus" ? 1.0f : 0.0f);
         string res = ProjectSettings.GlobalizePath("res://");
         string game = System.Environment.GetEnvironmentVariable("SEADOGS_GAME") ?? Path.GetFullPath(Path.Combine(res, "..", ".."));

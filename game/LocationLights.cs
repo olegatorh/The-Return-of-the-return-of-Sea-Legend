@@ -239,7 +239,7 @@ public static class CharShading
     public static float Gain = 1.35f;       // the original's characters are brighter than a plain ambient + sun sum (modulate)
 
     static Shader? shader;
-    static readonly string Code = @"
+    static readonly string CodeUnshaded = @"
 shader_type spatial;
 render_mode unshaded, cull_disabled;
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -276,6 +276,11 @@ void fragment() {
     ALBEDO = t.rgb * tint * min(lit, vec3(1.8));
 }";
 
+    // Forward+ with real sun shadows: the shader keeps its own lighting (ambient + weather sun + point lights) as the albedo and is shaded only to receive the sun's shadow:
+    // the world's ambient light (energy 1 - 0.64 k, SunShadows) and the directional light give base * (amb + k N.L shadow) exactly like the shaded world materials
+    static readonly string Code = !SunShadows.Enabled ? CodeUnshaded : CodeUnshaded
+        .Replace("render_mode unshaded, cull_disabled;", "render_mode cull_disabled, diffuse_lambert, specular_disabled;");
+
     public static ShaderMaterial Make(StandardMaterial3D src)
     {
         shader ??= new Shader { Code = Code };
@@ -298,12 +303,14 @@ void fragment() {
         public void Add(ShaderMaterial m) => mats.Add(m);
         static readonly bool log = System.Environment.GetEnvironmentVariable("SEADOGS_LIGHTLOG") != null;
 
+        float gradeSeen = 1f;
         public void Update(Vector3 at)
         {
-            if (version != LocationLights.Version)
+            if (version != LocationLights.Version || MathF.Abs(gradeSeen - NightGrade.Linear) > 0.01f)
             {
-                version = LocationLights.Version;
-                var a = LocationLights.Ambient * Gain; var s = LocationLights.SunColor * Gain;
+                version = LocationLights.Version; gradeSeen = NightGrade.Linear;
+                float gk = Gain * NightGrade.Linear;                      // the night grading darkens the characters like the scene
+                var a = LocationLights.Ambient * gk; var s = LocationLights.SunColor * gk;
                 foreach (var m in mats)
                 {
                     m.SetShaderParameter("ambient", new Vector3(a.R, a.G, a.B));

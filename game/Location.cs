@@ -31,6 +31,7 @@ public partial class LocationView : Node3D
     readonly List<(Node3D node, Vector3 speed)> spinners = new();
     readonly List<(List<StandardMaterial3D> mats, Vector2 speed)> sliders = new();
     float animTime;
+    SunShadows? sunShadows;
 
     public LocationView(Interp it, Entity ent) { this.it = it; Ent = ent; Name = "Location"; LocationWater.SurfaceY = 0f; LandFlags.EnsureEntity(it); }
 
@@ -244,6 +245,11 @@ public partial class LocationView : Node3D
         if (System.Environment.GetEnvironmentVariable("SEADOGS_WATERDBG") == "1")
             foreach (var c in node.GetChildren())
                 if (c is MeshInstance3D dm && dm.Mesh != null) GD.Print($"[mesh] {name}/{dm.Name}: aabb y {dm.Mesh.GetAabb().Position.Y:0.00}..{dm.Mesh.GetAabb().End.Y:0.00} x {dm.Mesh.GetAabb().Position.X:0.0}..{dm.Mesh.GetAabb().End.X:0.0} z {dm.Mesh.GetAabb().Position.Z:0.0}..{dm.Mesh.GetAabb().End.Z:0.0}");
+        if (SunShadows.Enabled)
+        {
+            if (sunShadows == null) { sunShadows = new SunShadows(this); AddChild(sunShadows); }      // indoors too: its WorldEnvironment brings the ambient light the shaded characters need
+            if (!Indoor) SunShadows.Prepare(node, name, foamModel);
+        }
         AddChild(node);
         // collision for the follow camera (it must not look through walls): triangle meshes of the visible parts, no characters
         if (node.Visible && !foamModel && !name.EndsWith("_l", StringComparison.OrdinalIgnoreCase))

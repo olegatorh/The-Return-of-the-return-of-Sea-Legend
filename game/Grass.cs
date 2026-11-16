@@ -42,6 +42,7 @@ public partial class GrassView : Node3D
     static readonly string Code = @"
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_opaque;
+global uniform float night_dark;       // NightGrade: the night light multiplier (1 by day)
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 cam;
 uniform vec4 ph0;      // phase0, cosPh1, sinPh2, sinPh5
@@ -129,7 +130,7 @@ void vertex() {
 
 void fragment() {
     vec4 t = texture(tex, vuv);
-    ALBEDO = min(t.rgb * vcol * 2.0, vec3(1.0));
+    ALBEDO = min(t.rgb * vcol * 2.0, vec3(1.0)) * night_dark * night_dark;
     ALPHA = t.a * valpha;
     ALPHA_SCISSOR_THRESHOLD = 0.32;
 }";

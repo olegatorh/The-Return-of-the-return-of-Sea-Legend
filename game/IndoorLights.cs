@@ -119,7 +119,7 @@ void fragment() {
             st.Hero ??= NewPool(loc, "IndoorLight_hero", new Color(1.1f, 0.75f, 0.5f), new Vector3(1.0f, 0.5f, 0.12f), PlayerRadius);
             st.Hero.Node.GlobalPosition = hero.GlobalPosition + new Vector3(0f, 1.6f, 0f);
             st.Hero.Node.Visible = true;
-            st.Hero.Mat.SetShaderParameter("gain", lvl * 0.55f * K);
+            st.Hero.Mat.SetShaderParameter("gain", lvl * 0.26f * K);
             st.Hero.Mat.SetShaderParameter("lpos", st.Hero.Node.GlobalPosition);
         }
     }

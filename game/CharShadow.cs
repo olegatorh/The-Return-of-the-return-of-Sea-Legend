@@ -142,7 +142,7 @@ void fragment() {
     {
         if (frameCounter != Engine.GetProcessFrames()) { frameCounter = Engine.GetProcessFrames(); Active = 0; Polys = 0; }
         var camera = GetViewport().GetCamera3D();
-        bool show = owner.Placed && owner.IsVisibleInTree() && camera != null && owner.Visible;
+        bool show = owner.Placed && owner.IsVisibleInTree() && camera != null && owner.Visible && !(SunShadows.Enabled && SunShadows.Strength > 0.25f);       // real sun shadows replace the blob
         receivers.Visible = show;
         if (!show) return;
         var feet = owner.GlobalPosition;
