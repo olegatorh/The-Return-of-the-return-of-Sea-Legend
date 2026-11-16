@@ -90,7 +90,7 @@ public partial class SeaView
         public int MaxHoles, HoleCount, Holes;
         public float Roll, Bulge, Flap, Phase;
         public float SetRoll = -1f, SetBulge = -99f, SetFlap = -1f;
-        public bool Gone;
+        public bool Gone, SheetsOut;                // SheetsOut: the sheets are currently left out of the rope mesh
         public bool RollFast;                       // ROLLTYPE_FAST: furled at half sail too
         public char Kind = 's';                     // label group letter: t triangle, f trapezoid, s/g/d/x square
     }
@@ -299,8 +299,11 @@ void fragment() {
     }
 
     /// <summary>Ropes that end on a turning yard are kept in a second mesh which is rebuilt when the yards turn; the others are built once.</summary>
-    static void BuildShipRopes(Node3D root, List<RiggingFx.Rope> ropes, HashSet<Node3D> yards, ref MeshInstance3D? fixedRopes, ref MeshInstance3D? yardRopes, bool all)
+    static bool SheetsHidden(SailRt sl) => sl.Gone || sl.Roll > 0.55f;
+
+    static void BuildShipRopes(Node3D root, List<RiggingFx.Rope> ropes, HashSet<Node3D> yards, ref MeshInstance3D? fixedRopes, ref MeshInstance3D? yardRopes, bool all, Dictionary<RiggingFx.Rope, SailRt>? sheetOf = null)
     {
+        if (sheetOf is { Count: > 0 }) ropes = ropes.Where(r => !(sheetOf.TryGetValue(r, out var sl) && SheetsHidden(sl))).ToList();       // a sheet hangs on the clew of a SET sail: furled / lost sails leave no ropes in the air
         if (all)
         {
             fixedRopes?.QueueFree();
@@ -315,7 +318,7 @@ void fragment() {
     void RebuildRopes(ShipRt s, bool all)
     {
         var f = s.FixedRopes; var y = s.YardRopes;
-        BuildShipRopes(s.Node, s.Ropes, s.YardNodes, ref f, ref y, all);
+        BuildShipRopes(s.Node, s.Ropes, s.YardNodes, ref f, ref y, all, s.SheetOf);
         s.FixedRopes = f; s.YardRopes = y;
     }
 
@@ -618,6 +621,7 @@ void fragment() {
             s.RollKT -= dt;
             if (s.RollKT <= 0f) { s.RollKT = 1f; s.RollK = Math.Max(0.01f, Conv.ToFloat(it.FireEvent("evntGetSRollSpeed", new List<V> { V.Int(s.Index) }))); }
             float speedCur = 0f, speedMax = 0f;
+            bool sheetChange = false;
             foreach (var sl in s.Sails)
             {
                 if (sl.Gone) continue;
@@ -657,10 +661,12 @@ void fragment() {
                     sl.Bulge += (b - sl.Bulge) * ease;
                     sl.Flap += (fl - sl.Flap) * ease;
                 }
+                if (SheetsHidden(sl) != sl.SheetsOut) { sl.SheetsOut = !sl.SheetsOut; sheetChange = true; }
                 if (MathF.Abs(sl.Roll - sl.SetRoll) > 0.002f) { sl.SetRoll = sl.Roll; sl.Mat.SetShaderParameter("roll", sl.Roll); }
                 if (MathF.Abs(sl.Bulge - sl.SetBulge) > 0.01f) { sl.SetBulge = sl.Bulge; sl.Mat.SetShaderParameter("bulge", sl.Bulge); }
                 if (MathF.Abs(sl.Flap - sl.SetFlap) > 0.01f) { sl.SetFlap = sl.Flap; sl.Mat.SetShaderParameter("flap", sl.Flap); }
             }
+            if (sheetChange && s.SheetOf.Count > 0) RebuildRopes(s, true);
             // shipSpeed = sum of the sails' speeds / sum of their areas; with sails set at least Sail.MinSpeed (AIShip.c: 0.05). Ships without sails (a model
             // without sail labels) keep the old rule: the sail state itself
             float minSpeed = it.Globals.TryGetValue("Sail", out var sg) && sg.Val.Attr is { } sa ? F(sa, "MinSpeed", 0f) : 0f;

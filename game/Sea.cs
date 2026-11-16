@@ -45,6 +45,7 @@ public partial class SeaView : Node3D
         public List<SailRt> Sails = new();             // SeaSails.cs
         public List<MastRt> Masts = new();
         public List<RiggingFx.Rope> Ropes = new();
+        public Dictionary<RiggingFx.Rope, SailRt> SheetOf = new(ReferenceEqualityComparer.Instance);
         public HashSet<Node3D> YardNodes = new();       // yards that turn to the wind (their ropes are in YardRopes)
         public MeshInstance3D? FixedRopes, YardRopes;
         public float YardYaw, YardSet, RopeYaw, RopeTimer;
@@ -331,7 +332,7 @@ public partial class SeaView : Node3D
         string name = type.Get("Name")?.Value ?? "";
         rt.TypeName = name;
         var model = LoadShipModel(name, (int)F(chr, "Nation", 3));
-        rt.Node = model.Root; rt.Length = model.Length; rt.Height = model.Height; rt.Width = model.Width; SetF(chr, "Ship.BoxSize.x", model.Width); SetF(chr, "Ship.BoxSize.y", model.Height); SetF(chr, "Ship.BoxSize.z", model.Length); rt.Sails = model.Sails; rt.Masts = model.Masts; rt.Cannons = model.Cannons; rt.FirePlaces = model.FirePlaces; rt.Ropes = model.Ropes; rt.YardNodes = model.YardNodes; rt.FixedRopes = model.FixedRopes; rt.YardRopes = model.YardRopes;
+        rt.Node = model.Root; rt.Length = model.Length; rt.Height = model.Height; rt.Width = model.Width; SetF(chr, "Ship.BoxSize.x", model.Width); SetF(chr, "Ship.BoxSize.y", model.Height); SetF(chr, "Ship.BoxSize.z", model.Length); rt.Sails = model.Sails; rt.Masts = model.Masts; rt.Cannons = model.Cannons; rt.FirePlaces = model.FirePlaces; rt.Ropes = model.Ropes; rt.SheetOf = model.SheetOf; rt.YardNodes = model.YardNodes; rt.FixedRopes = model.FixedRopes; rt.YardRopes = model.YardRopes;
         AddChild(rt.Node);
         // the script sets Ship.Speed.z = 1 for a ship that sails away from the coast and 0 for one standing at the shore: that is the starting sail state
         float sp = F(chr, "Ship.Speed.z");
@@ -352,6 +353,7 @@ public partial class SeaView : Node3D
         public readonly List<MastRt> Masts = new(); public readonly List<(string bort, Vector3 pos)> Cannons = new(); public readonly List<Vector3> FirePlaces = new(); public Node3D Root = null!; public readonly List<SailRt> Sails = new();
         public float Length = 30f, Height = 12f, Width = 8f;
         public List<RiggingFx.Rope> Ropes = new(); public readonly HashSet<Node3D> YardNodes = new(); public MeshInstance3D? FixedRopes, YardRopes;
+        public readonly Dictionary<RiggingFx.Rope, SailRt> SheetOf = new(ReferenceEqualityComparer.Instance);      // sheets: drawn only while their sail is set
     }
 
     /// <summary>Row-major D3D label matrix (vx, vy, vz, pos) -> Godot transform (z negated).</summary>
@@ -450,7 +452,7 @@ public partial class SeaView : Node3D
         int origRopes = sm.Ropes.Count;
         sm.Ropes.AddRange(ExtraRigging(sm));
         TidyRopes(sm, origRopes);
-        BuildShipRopes(sm.Root, sm.Ropes, sm.YardNodes, ref sm.FixedRopes, ref sm.YardRopes, true);
+        BuildShipRopes(sm.Root, sm.Ropes, sm.YardNodes, ref sm.FixedRopes, ref sm.YardRopes, true, sm.SheetOf);
         if (System.Environment.GetEnvironmentVariable("SEADOGS_RIGLOG") != null) GD.Print($"[rig] ropes total {sm.Ropes.Count}: fixed {(sm.FixedRopes?.GetMeta("ropes", 0).AsInt32() ?? 0)} on yards {(sm.YardRopes?.GetMeta("ropes", 0).AsInt32() ?? 0)}, fixed aabb {sm.FixedRopes?.Mesh.GetAabb()}");
         foreach (var (host, flag) in RiggingFx.BuildFlags(parts, nation)) host.AddChild(flag);
         return sm;

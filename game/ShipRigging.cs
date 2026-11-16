@@ -188,7 +188,9 @@ public partial class SeaView
             {
                 var p = W(sl.Host, sl.C[k]);
                 float side = p.X >= 0f ? 1f : -1f;
+                int n0 = list.Count;
                 Add(OnNode(sl.Host, sl.C[k]), Rail(side * Math.Min(hw, Math.Max(Math.Abs(p.X), hw * 0.7f)), p.Z - bow * (sl.Tri ? 1.5f : 2.5f), 5f));
+                if (list.Count > n0) sm.SheetOf[list[^1]] = sl;
             }
         }
         if (System.Environment.GetEnvironmentVariable("SEADOGS_RIGLOG") != null) GD.Print($"[rig] extra ropes: {list.Count} (masts {masts.Count}, bowsprit {spr != null}, bow {bow})");
