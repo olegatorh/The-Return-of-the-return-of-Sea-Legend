@@ -239,6 +239,11 @@ if ($Sea) {
         # searching a corpse (Dead_OpenBoxProcedure -> itemsbox -> exit) must not stand it up: after closing the box the body still plays a death clip
         $dl = @('--ctl=Quick_Load@200', '--goto=goto.goto2@300', '--call=LAi_SetWarriorType(#Terry++Snider)@400', '--bring=Terry__Snider:0.6@450', '--call=LAi_KillCharacter(#Terry++Snider)@500', '--call=Dead_OpenBoxProcedure()@800', '--click=EXIT_BTN@1000', '--shot-frame=1400')
         $fail += Invoke-Godot 'deadloot' $dl 300 @('task=Dead pos=(-7,9,1,3,-0,1) target= anim=death_')
+        # Forward+ sun shadows (game/SunShadows.cs) in the daylight port; the night grading (game/NightGrade.cs) at 23:00 in a tavern: both run without errors and log their state
+        $env:SEADOGS_SUNLOG = '1'
+        $fail += Invoke-Godot 'sunshadows' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(10,0)@300', '--call=DoReloadCharacterToLocation(QC_port,reload,reload1)@400', '--shot-frame=1600') 300 @('[sunshadow] strength')
+        $fail += Invoke-Godot 'nightgrade' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_tavern,reload,reload1)@400', '--shot-frame=1600') 300 @('[sunshadow] strength 0,00')
+        Remove-Item Env:SEADOGS_SUNLOG
         # interiors at night: the candles / fireplace of the tavern light the room (IndoorLights: light volumes, Forward+)
         $il = @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_tavern,reload,reload1)@400', '--shot-frame=1800')
         $fail += Invoke-Godot 'indoorlights' $il 300 @('[indoorlights] QC_tavern: 3 light pools')
