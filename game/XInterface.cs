@@ -917,7 +917,7 @@ public partial class XView : Control
         {
             var q = questInfo.ChildAt(questTop + r);
             if (q == null) break;
-            bool done = q.Get("Complete") != null;
+            bool done = q.Get("Complete")?.Value is { } cv && cv.Length > 0 && cv != "0" && !cv.Equals("false", StringComparison.OrdinalIgnoreCase);       // xi_quest_titles.cpp: GetAttributeAsDword("Complete") != 0 (SetQuestHeader writes Complete = false)
             string title = it.Language?.Convert(lang, q.Name + "_title") ?? q.Name;
             if (string.IsNullOrEmpty(title)) title = q.Name;
             var row = new Button { Flat = true, Position = new Vector2(0, r * questLine), Size = new Vector2(questTitleNode.Size.X, questLine), Alignment = HorizontalAlignment.Left, FocusMode = FocusModeEnum.None };

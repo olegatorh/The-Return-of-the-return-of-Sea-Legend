@@ -34,6 +34,21 @@ public sealed class InterpreterTests : IDisposable
     }
 
     [Fact]
+    public void CopyAttributesReplacesTheDestinationAndKeepsTheSourceOrder()
+    {
+        // FUNC_COPYATTRIBUTES is `*dest = src.Copy()`: SetQuestHeader builds {new, old...} and copies it over QuestInfo, so the new quest comes FIRST and a dropped one disappears
+        var h = Run(@"object q; object n; string r;
+            void Test() {
+                q.a.x = 1; q.b.x = 2; q.c.x = 3;
+                n.new.x = 9; n.b.x = 5; n.a.x = 4;
+                aref dst; makearef(dst, q); aref src; makearef(src, n);
+                CopyAttributes(dst, src);
+                r = GetAttributeName(GetAttributeN(dst, 0)) + GetAttributeName(GetAttributeN(dst, 1)) + GetAttributeName(GetAttributeN(dst, 2)) + GetAttributesNum(dst) + q.b.x;
+            }");
+        Assert.Equal("newba35", Str(h, "r"));
+    }
+
+    [Fact]
     public void StringConcatenationAndNumberFormatting()
     {
         var h = Run(@"string r; void Test() { r = ""a"" + 1 + ""b"" + 2.5; }");

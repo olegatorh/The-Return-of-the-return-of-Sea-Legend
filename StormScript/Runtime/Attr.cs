@@ -105,6 +105,25 @@ public sealed class Attr
         foreach (var k in src.kids) GetOrCreate(k.Name).CopyFrom(k);
     }
 
+    /// <summary>CopyAttributes of the engine (FUNC_COPYATTRIBUTES: <c>*dest = src.Copy()</c>): the destination BECOMES the source: attributes it has that the source lacks are
+    /// removed and the children follow the source's order (SetQuestHeader relies on it to put the new quest first). Children that already exist keep their node (engine hooks).</summary>
+    public void ReplaceFrom(Attr src)
+    {
+        if (ReferenceEquals(src, this)) return;
+        var tmp = new Attr(src.Name); tmp.CopyFrom(src);           // a detached copy first: the source may lie inside this node
+        ReplaceFromCopy(tmp);
+    }
+
+    void ReplaceFromCopy(Attr src)
+    {
+        Value = src.Value;
+        var order = new List<Attr>(src.kids.Count);
+        foreach (var k in src.kids) { var mine = GetOrCreate(k.Name); mine.ReplaceFromCopy(k); order.Add(mine); }
+        foreach (var k in kids.ToArray()) if (!order.Contains(k)) Remove(k.Name);
+        kids.Clear(); kids.AddRange(order);
+        index = null;
+    }
+
     public void Dump(StringBuilder sb, int depth = 0)
     {
         sb.Append(' ', depth * 2).Append(Name);

@@ -144,7 +144,7 @@ public static class Builtins
         Add("copyattributes", (_, a) =>
         {
             var d = Arg(a, 0).Attr; var s = Arg(a, 1).Attr;
-            if (d != null && s != null) d.CopyFrom(s);
+            if (d != null && s != null) d.ReplaceFrom(s);        // FUNC_COPYATTRIBUTES: *dest = src.Copy()
             return V.Void;
         });
         Add("dumpattributes", (it, a) =>
