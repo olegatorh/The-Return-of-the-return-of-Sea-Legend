@@ -1102,6 +1102,10 @@ if ($Sea) {
         $env:SEADOGS_CLOCKSTEP = '0.1'
         $fail += Invoke-Godot 'weatherland' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(22,50)@320', '--shot-frame=1500') 300 @('[weather] begin', 'hour=22 ', 'hour=23 ', 'grade-check night-dark')
         Remove-Item Env:SEADOGS_CLOCKSTEP
+        # drifting procedural clouds (SkyClouds.cs, Forward+): the port at noon looking up; checks only that the scene runs (a shader error is not caught: look at the screenshot)
+        $env:SEADOGS_LANDCAM = '0,3,10,0,12,-4'
+        $fail += Invoke-Godot 'skyclouds' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(12,0)@300', '--call=DoReloadCharacterToLocation(QC_port,reload,reload1)@400', '--shot-frame=2000') 300 @('[weather] begin')
+        Remove-Item Env:SEADOGS_LANDCAM
         # evening town lamps: at 19:00 the lamp / torch locators of an open-air location are lit by LocationLamps even though the weather record has no Lights
         $env:SEADOGS_LAMPLOG = '1'
         $fail += Invoke-Godot 'lamps' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(19,0)@320', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@500', '--shot-frame=1500') 300 @('[lamps] QC_town: group')

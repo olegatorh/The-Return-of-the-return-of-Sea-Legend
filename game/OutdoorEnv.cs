@@ -73,6 +73,8 @@ public partial class OutdoorEnv : Node3D
         if (sky != null && cam != null) { sky.GlobalPosition = cam.GlobalPosition; sky.Rotation = new Vector3(0, skyYaw, 0); }
         if (skyOld != null && cam != null) skyOld.GlobalPosition = cam.GlobalPosition;
         SyncFogDome(it, cam);
+        if (clouds == null) { clouds = new SkyClouds { Name = "Clouds" }; AddChild(clouds); }
+        clouds.Sync(it, cam, dt, sky != null);
 
         // ---- sea + fog
         if (seaEnt != null)
@@ -147,6 +149,7 @@ public partial class OutdoorEnv : Node3D
     // ---- the engine sky fog sphere (sky.cpp UpdateFogSphere): a hemisphere in the fog colour whose alpha falls from 1 at the horizon to 0 at Height (the fog Height of the weather record:
     // SpecialSeaFog 1000 at sea in the morning = a third of the sky is misty; the day's 10 = a thin band). Vertex y in the engine sphere units (radius 2000).
     MeshInstance3D? fogDome;
+    SkyClouds? clouds;
     string reflKey = ""; float lastDomeH = -1f;
     /// <summary>The sea reflects the sky together with its fog sphere (the original draws both into the reflection): the reflected texture (SkySide) gets the same fog by rows, rebuilt when the sky, fog colour or height change.</summary>
     void BakeFoggedReflection(Color col, float height)
