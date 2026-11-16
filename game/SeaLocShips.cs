@@ -64,6 +64,7 @@ public partial class SeaView
 
     void TickLocShips(float dt)
     {
+        if (locShipRoot != null) locShipRoot.Position = new Vector3(0f, LocationWater.SurfaceY, 0f);     // the location's water plane may lie above 0 (sea-bottom top): the ships float on it
         foreach (var o in locShips.ToArray())
         {
             if (o.Ent.Deleted) { RemoveLocShip(o); continue; }
