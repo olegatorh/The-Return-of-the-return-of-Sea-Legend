@@ -60,6 +60,9 @@ public partial class WeatherFx
         tintMats.Clear(); tintSet.Clear(); tintHasRef = false; tintCur = tintApplied = tintTarget = Colors.White; LastTint = Colors.White;
     }
 
+    static readonly bool GradeLog = System.Environment.GetEnvironmentVariable("SEADOGS_GRADELOG") != null;
+    float gradeLogT;
+
     void TintSync(float dt)
     {
         bool wx = wxHas && wxWeather != null && System.Environment.GetEnvironmentVariable("SEADOGS_NOTINT") == null;
@@ -79,8 +82,10 @@ public partial class WeatherFx
         tintScan -= dt;
         if (tintScan <= 0f) { tintScan = 3f; tintMats.RemoveAll(m => !GodotObject.IsInstanceValid(m)); tintSet.RemoveWhere(m => !GodotObject.IsInstanceValid(m)); GatherTint(); }
         tintCur = tintCur.Lerp(tintTarget, 1f - MathF.Exp(-dt / 2.5f));
-        var eff = new Color(tintCur.R * nf, tintCur.G * nf, tintCur.B * nf, tintCur.A);
+        var nt = NightGrade.AlbedoTint;
+        var eff = new Color(tintCur.R * nt.R, tintCur.G * nt.G, tintCur.B * nt.B, tintCur.A);
         LastTint = eff;
+        if (GradeLog && (gradeLogT += dt) > 1f) { gradeLogT = 0f; GD.Print($"[grade] tint weather {tintCur} x night {nt} = {eff}, materials {tintMats.Count}, wx {wx}"); }
         if (MathF.Abs(eff.R - tintApplied.R) + MathF.Abs(eff.G - tintApplied.G) + MathF.Abs(eff.B - tintApplied.B) > 0.006f)
         {
             tintApplied = eff;

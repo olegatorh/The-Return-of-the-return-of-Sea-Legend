@@ -29,6 +29,14 @@ public static class LocationLamps
         return 0f;
     }
 
+    /// <summary>The lamp level EASED towards <see cref="Level"/> (a sleep / wait jumps the hour: lamps and pools fade, they do not pop); a new location takes it at once.</summary>
+    public static float Eased;
+    public static void UpdateEased(float hour, float dt, bool snap)
+    {
+        float t = Level(hour);
+        Eased = snap ? t : Eased + (t - Eased) * (1f - MathF.Exp(-dt / 1.4f));
+    }
+
     static bool Lamp(string type) => type.Equals("lamp", StringComparison.OrdinalIgnoreCase) || type.StartsWith("torchlight", StringComparison.OrdinalIgnoreCase);
 
     public static float Hour(Interp it)
@@ -39,7 +47,7 @@ public static class LocationLamps
     {
         if (loc.Indoor) return;
         var st = states.GetOrCreateValue(loc);
-        float lvl = Level(Hour(it));
+        float lvl = Eased;                               // eased level (see UpdateEased)
         if (!st.Scanned)
         {
             if (lvl <= 0f) return;                       // nothing to light yet: scan when the evening comes (the locators exist from the load on)

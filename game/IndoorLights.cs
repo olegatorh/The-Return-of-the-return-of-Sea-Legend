@@ -21,6 +21,9 @@ public static class IndoorLights
     static readonly float K = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_INDOORK"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var k) ? k : 1f;
     const float MaxRadius = 8.5f;                   // a pool never reaches further than this (a heater's range is 40 m)
     const float PlayerRadius = 5.5f;
+    const float OutdoorRadius = 7f, OutdoorK = 0.85f;     // a street lamp: a wider, softer pool than a candle
+
+    static bool Lamp(string type) => type.Equals("lamp", StringComparison.OrdinalIgnoreCase) || type.StartsWith("torchlight", StringComparison.OrdinalIgnoreCase);
 
     const string Code = @"
 shader_type spatial;
@@ -82,7 +85,8 @@ void fragment() {
     {
         if (Off || !ModelFactory.ForwardPlus) return;
         var st = states.GetOrCreateValue(loc);
-        float lvl = loc.Indoor ? LocationLamps.Level(LocationLamps.Hour(it)) : 0f;
+        float lvl = LocationLamps.Eased;                    // streets too: the town lamps / torches of the evening get a pool of light
+        bool outdoor = !loc.Indoor;
         if (lvl <= 0.001f)
         {
             foreach (var p in st.Pools.Values) p.Node.Visible = false;
@@ -92,12 +96,12 @@ void fragment() {
         // new lights of this location (the script adds them when the location is built)
         foreach (var l in LocationLights.Lights)
         {
-            if (!ReferenceEquals(l.Owner, loc) || st.Pools.ContainsKey(l) || !Wanted(l.Type.Name)) continue;
+            if (!ReferenceEquals(l.Owner, loc) || st.Pools.ContainsKey(l) || !Wanted(l.Type.Name) || (outdoor && !Lamp(l.Type.Name))) continue;
             var c = l.Type.Color;
             if (c.R + c.G + c.B < 0.3f) c = new Color(1.2f, 0.7f, 0.4f);                                  // candelabrum: black in lights.ini
             float mx = Math.Max(c.R, Math.Max(c.G, c.B));
             c = new Color(c.R / mx, c.G / mx, c.B / mx).Lerp(new Color(1f, 0.82f, 0.58f), 0.35f);       // the colour only (strength comes from the attenuation): a gentler, less red flame
-            float r = Math.Min(MaxRadius, Math.Max(2.5f, l.Type.Range));
+            float r = Math.Min(outdoor ? OutdoorRadius : MaxRadius, Math.Max(2.5f, l.Type.Range));
             if (l.Type.Name.Equals("candle", StringComparison.OrdinalIgnoreCase)) r = Math.Min(r, 5f);
             var p = NewPool(loc, "IndoorLight_" + l.Type.Name, c, new Vector3(l.Type.Att0, l.Type.Att1, l.Type.Att2), r);
             p.Light = l; p.Node.Position = l.Pos;
@@ -107,13 +111,13 @@ void fragment() {
         foreach (var kv in st.Pools.ToArray())
         {
             if (!GodotObject.IsInstanceValid(kv.Value.Node) || !LocationLights.Lights.Contains(kv.Key)) { if (GodotObject.IsInstanceValid(kv.Value.Node)) kv.Value.Node.QueueFree(); st.Pools.Remove(kv.Key); continue; }
-            float g = lvl * kv.Key.Gain * kv.Key.K * K;
+            float g = lvl * kv.Key.Gain * kv.Key.K * K * (outdoor ? OutdoorK : 1f);
             kv.Value.Node.Visible = g > 0.01f;
             kv.Value.Mat.SetShaderParameter("gain", g);
             kv.Value.Mat.SetShaderParameter("lpos", kv.Value.Node.GlobalPosition);
         }
         // the hero's own reach of light: warm, soft, short
-        var hero = CharacterView.All.Values.FirstOrDefault(c => c.IsPlayer && c.Placed);
+        var hero = outdoor ? null : CharacterView.All.Values.FirstOrDefault(c => c.IsPlayer && c.Placed);
         if (hero != null)
         {
             st.Hero ??= NewPool(loc, "IndoorLight_hero", new Color(1.1f, 0.75f, 0.5f), new Vector3(1.0f, 0.5f, 0.12f), PlayerRadius);

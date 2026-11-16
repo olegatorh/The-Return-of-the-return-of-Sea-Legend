@@ -126,6 +126,7 @@ void fragment() {
     public bool Indoor;
     /// <summary>The active location object (null at sea); a change resets all rain effects at once, so a reload never shows residual rain frames.</summary>
     public object? LocKey;
+    bool gradeSnap = true;
     object? lastLocKey; bool lastIndoor; string lastRainState = "";
 
     void ResetRainNow()
@@ -139,7 +140,7 @@ void fragment() {
     public void Sync(Interp it, Camera3D? cam, float dt)
     {
         time += dt; dtLast = dt;
-        if (!ReferenceEquals(LocKey, lastLocKey) || Indoor != lastIndoor) { lastLocKey = LocKey; lastIndoor = Indoor; ResetRainNow(); }
+        if (!ReferenceEquals(LocKey, lastLocKey) || Indoor != lastIndoor) { lastLocKey = LocKey; lastIndoor = Indoor; gradeSnap = true; ResetTint(); ResetRainNow(); }      // a new location: its baked light fits the weather of ITS load, the tint reference is taken afresh (a stale day reference darkened a night location twice)
         CycleWeather(it);
         if (System.Environment.GetEnvironmentVariable("SEADOGS_NOSUNFX") == null) SyncSunGlow(it, cam, dt);
         Entity? rainEnt = null, lightEnt = null;
@@ -189,7 +190,7 @@ void fragment() {
         SplashSync(cam, dt, drops, rain != null && rainBlend > 0.05f);
         LensSync(rain != null ? Math.Clamp(drops / 6000f, 0.12f, 0.6f) * rainBlend * 0.7f : 0f);
         RainbowSync(rainEnt, cam);
-        NightGrade.Update(LocationLamps.Hour(it), Indoor);
+        { float hr = LocationLamps.Hour(it); NightGrade.Update(hr, Indoor, dt, gradeSnap); LocationLamps.UpdateEased(hr, dt, gradeSnap); gradeSnap = false; }
         TintSync(dt);
         NightSync(it, cam);
         // ---- tornado (entity "Tornado": the script gives only the size; the engine moves it and reports the position with the event TornadoDamage)

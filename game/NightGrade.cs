@@ -13,10 +13,12 @@ public static class NightGrade
 {
     public static readonly bool Off = System.Environment.GetEnvironmentVariable("SEADOGS_NODARKNIGHT") != null;
 
+    static readonly float NightMin = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_NIGHTMIN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var nm) ? nm : 0.72f;       // outdoor night multiplier (0.42 was too dark: nothing readable; 0.72 gives about 3/4 of the baked night brightness)
     // (hour, outdoor multiplier) - linear light
-    static readonly (float h, float f)[] Curve =
+    static readonly (float h, float f)[] Curve = BuildCurve();
+    static (float h, float f)[] BuildCurve() => new (float, float)[]
     {
-        (0f, 0.42f), (4.5f, 0.42f), (6.0f, 0.68f), (7.5f, 1f), (17f, 1f), (18.5f, 0.84f), (20f, 0.62f), (21.5f, 0.44f), (24f, 0.42f),
+        (0f, NightMin), (4.5f, NightMin), (6.0f, 0.82f), (7.5f, 1f), (17f, 1f), (18.5f, 0.9f), (20f, 0.8f), (21.5f, 0.74f), (24f, NightMin),
     };
 
     public static float Outdoor(float hour)
@@ -28,17 +30,36 @@ public static class NightGrade
     }
 
     /// <summary>Interiors go much darker than the outdoors: about half of the outdoor multiplier at night (0.42 -> 0.10).</summary>
-    public static float Indoor(float hour) => Math.Clamp(1f - (1f - Outdoor(hour)) * 1.7f, 0.10f, 1f);
+    public static float Indoor(float hour) => Math.Clamp(1f - (1f - Outdoor(hour)) * 1.25f, 0.40f, 1f);
+
+    /// <summary>0 by day .. 1 in the deep night: how much of the moonlight grading applies.</summary>
+    public static float NightAmount(float hour) => Math.Clamp((1f - Outdoor(hour)) / (1f - NightMin), 0f, 1f);
 
     /// <summary>The linear light multiplier now (1 by day).</summary>
     public static float Linear = 1f;
     /// <summary>The same as an sRGB albedo colour channel (StandardMaterial3D.AlbedoColor is converted to linear by Forward+).</summary>
     public static float AlbedoFactor = 1f;
+    /// <summary>Per channel albedo factor: the night is cool (moonlight: red down, blue up), so the dark scene reads blue rather than black / grey.</summary>
+    public static Color AlbedoTint = Colors.White;
+    static readonly float MoonK = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_MOON"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mk) ? mk : 1f;
+    static readonly Color Moon = new(1f - 0.2f * MoonK, 1f - 0.07f * MoonK, 1f + 0.22f * MoonK);
 
-    public static void Update(float hour, bool indoor)
+    static float easedLinear = 1f, easedW;
+    static readonly bool Log = System.Environment.GetEnvironmentVariable("SEADOGS_GRADELOG") != null;
+    static float logT;
+
+    /// <summary>Called every frame. The grade follows the clock EASED (a sleep / wait jumps the hour: the light must fade once, not pop and then creep); a new location
+    /// (<paramref name="snap"/>) takes the value at once (the fader hides the load).</summary>
+    public static void Update(float hour, bool indoor, float dt, bool snap)
     {
-        Linear = Off ? 1f : indoor ? Indoor(hour) : Outdoor(hour);
+        float tgt = Off ? 1f : indoor ? Indoor(hour) : Outdoor(hour);
+        float tw = Off ? 0f : NightAmount(hour) * (indoor ? 0.5f : 1f);
+        if (snap) { easedLinear = tgt; easedW = tw; }
+        else { float k = 1f - MathF.Exp(-dt / 1.4f); easedLinear += (tgt - easedLinear) * k; easedW += (tw - easedW) * k; }
+        Linear = easedLinear;
         AlbedoFactor = ModelFactory.ForwardPlus ? MathF.Pow(Linear, 1f / 2.2f) : Linear;
+        AlbedoTint = new Color(AlbedoFactor * Mathf.Lerp(1f, Moon.R, easedW), AlbedoFactor * Mathf.Lerp(1f, Moon.G, easedW), AlbedoFactor * Mathf.Lerp(1f, Moon.B, easedW));
         RenderingServer.GlobalShaderParameterSet("night_dark", MathF.Pow(Linear, 0.8f));      // the water (a little gentler: it carries the moon / sky reflection)
+        if (Log && (logT += dt) > 0.25f) { logT = 0f; GD.Print($"[grade] hour {hour:0.00} indoor {indoor} target {tgt:0.00} linear {Linear:0.00} w {easedW:0.00} snap {snap} sunshadow {SunShadows.Strength:0.00} lamps {LocationLamps.Eased:0.00}"); }
     }
 }

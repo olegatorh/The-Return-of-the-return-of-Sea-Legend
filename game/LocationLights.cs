@@ -38,6 +38,24 @@ public static class LocationLights
         public StandardMaterial3D? CoronaMat;
     }
 
+    /// <summary>Forward+: the lights.ini corona sprites (star-bursts, a big saturated disc) are replaced by a small soft warm halo; SEADOGS_OLDCORONA=1 keeps the originals.</summary>
+    public static readonly bool SoftCorona = ModelFactory.ForwardPlus && System.Environment.GetEnvironmentVariable("SEADOGS_OLDCORONA") == null;
+    static ImageTexture? softGlow;
+    static Texture2D SoftGlow()
+    {
+        if (softGlow != null) return softGlow;
+        const int N = 64;
+        var img = Image.CreateEmpty(N, N, false, Image.Format.Rgba8);
+        for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++)
+            {
+                float r = new Vector2(x + 0.5f - N / 2f, y + 0.5f - N / 2f).Length() / (N / 2f);
+                float a = Math.Clamp(1f - r, 0f, 1f); a = a * a * a;                  // smooth, no rays, no hard edge
+                img.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+            }
+        return softGlow = ImageTexture.CreateFromImage(img);
+    }
+
     static Dictionary<string, LightType>? types;
     public static readonly List<PointLight> Lights = new();
     static readonly Random rnd = new(7);
@@ -93,8 +111,9 @@ public static class LocationLights
         var t = Type(type);
         if (t == null) { GD.Print("[lights] unknown light type " + type); return false; }
         var l = new PointLight { Type = t, Pos = new Vector3(x, y, -z), Owner = parent, SlowFrom = (float)rnd.NextDouble(), SlowTo = (float)rnd.NextDouble(), SlowT = (float)rnd.NextDouble() };
-        if (t.Corona != null && t.CoronaSize > 0 && GameAssets.FindTexture(t.Corona, null) is { } rel && GameAssets.Texture(rel) is { } tex)
+        if (t.Corona != null && t.CoronaSize > 0 && (SoftCorona || (GameAssets.FindTexture(t.Corona, null) is { } rel0 && GameAssets.Texture(rel0) != null)))
         {
+            Texture2D tex = SoftCorona ? SoftGlow() : GameAssets.Texture(GameAssets.FindTexture(t.Corona, null)!)!;
             l.CoronaMat = new StandardMaterial3D
             {
                 ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
@@ -109,7 +128,7 @@ public static class LocationLights
             };
             l.CoronaNode = new MeshInstance3D
             {
-                Mesh = new QuadMesh { Size = new Vector2(t.CoronaSize * 2f, t.CoronaSize * 2f) },
+                Mesh = new QuadMesh { Size = SoftCorona ? new Vector2(t.CoronaSize * 1.1f, t.CoronaSize * 1.1f) : new Vector2(t.CoronaSize * 2f, t.CoronaSize * 2f) },
                 MaterialOverride = l.CoronaMat,
                 Position = l.Pos,
                 Name = "Corona_" + t.Name,
@@ -168,7 +187,8 @@ public static class LocationLights
                 if (d > 0.4f) { a *= 1f - (d - 0.4f) / 0.6f; a *= a; }
                 float dev = 1f + Math.Clamp(l.I * 0.4f, -0.1f, 0.1f);
                 a = Math.Clamp(a * l.CoronaVis * dev * l.Gain, 0f, 1f);
-                l.CoronaMat.AlbedoColor = new Color(1f, 1f, 1f, a);
+                if (SoftCorona) { var c0 = t.Color; float m = Math.Max(0.01f, Math.Max(c0.R, Math.Max(c0.G, c0.B))); l.CoronaMat.AlbedoColor = new Color(1f, 0.78f + 0.2f * c0.G / m * 0.5f, 0.52f, a * 0.5f); }   // a small warm halo, not the star-burst
+                else l.CoronaMat.AlbedoColor = new Color(1f, 1f, 1f, a);
                 l.CoronaNode.Scale = new Vector3(dev, dev, dev);
             }
         }
