@@ -244,6 +244,10 @@ if ($Sea) {
         $fail += Invoke-Godot 'sunshadows' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(10,0)@300', '--call=DoReloadCharacterToLocation(QC_port,reload,reload1)@400', '--shot-frame=1600') 300 @('[sunshadow] strength')
         $fail += Invoke-Godot 'nightgrade' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_tavern,reload,reload1)@400', '--shot-frame=1600') 300 @('[sunshadow] strength 0,00')
         Remove-Item Env:SEADOGS_SUNLOG
+        # a night location loaded AFTER a day one: the weather tint reference is taken afresh (it stayed at the day record and darkened the night twice, weather tint ~0.15)
+        $env:SEADOGS_GRADELOG = '1'
+        $fail += Invoke-Godot 'nightref' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_port,reload,reload1)@400', '--shot-frame=1500') 300 @('[grade] tint weather (1, 1, 1, 1)')
+        Remove-Item Env:SEADOGS_GRADELOG
         # interiors at night: the candles / fireplace of the tavern light the room (IndoorLights: light volumes, Forward+)
         $il = @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_tavern,reload,reload1)@400', '--shot-frame=1800')
         $fail += Invoke-Godot 'indoorlights' $il 300 @('[indoorlights] QC_tavern: 3 light pools')
