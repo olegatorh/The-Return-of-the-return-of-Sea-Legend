@@ -55,7 +55,7 @@ void fragment() {
 
     static Shader? shader;
     sealed class Pool { public MeshInstance3D Node = null!; public ShaderMaterial Mat = null!; public LocationLights.PointLight? Light; public float Base; }
-    sealed class State { public readonly Dictionary<LocationLights.PointLight, Pool> Pools = new(); public Pool? Hero; public Node3D Root = null!; }
+    sealed class State { public readonly Dictionary<LocationLights.PointLight, Pool> Pools = new(); public Pool? Hero; public bool Logged; }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LocationView, State> states = new();
 
     static bool Wanted(string type) => type.Equals("candle", StringComparison.OrdinalIgnoreCase) || type.Equals("candelabrum", StringComparison.OrdinalIgnoreCase)
@@ -103,6 +103,7 @@ void fragment() {
             p.Light = l; p.Node.Position = l.Pos;
             st.Pools[l] = p;
         }
+        if (!st.Logged && st.Pools.Count > 0) { st.Logged = true; GD.Print($"[indoorlights] {loc.Ent.Root.Get("id")?.Value}: {st.Pools.Count} light pools, level {lvl:0.00}"); }
         foreach (var kv in st.Pools.ToArray())
         {
             if (!GodotObject.IsInstanceValid(kv.Value.Node) || !LocationLights.Lights.Contains(kv.Key)) { if (GodotObject.IsInstanceValid(kv.Value.Node)) kv.Value.Node.QueueFree(); st.Pools.Remove(kv.Key); continue; }

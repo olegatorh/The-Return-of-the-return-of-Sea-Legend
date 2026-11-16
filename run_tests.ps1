@@ -239,6 +239,9 @@ if ($Sea) {
         # searching a corpse (Dead_OpenBoxProcedure -> itemsbox -> exit) must not stand it up: after closing the box the body still plays a death clip
         $dl = @('--ctl=Quick_Load@200', '--goto=goto.goto2@300', '--call=LAi_SetWarriorType(#Terry++Snider)@400', '--bring=Terry__Snider:0.6@450', '--call=LAi_KillCharacter(#Terry++Snider)@500', '--call=Dead_OpenBoxProcedure()@800', '--click=EXIT_BTN@1000', '--shot-frame=1400')
         $fail += Invoke-Godot 'deadloot' $dl 300 @('task=Dead pos=(-7,9,1,3,-0,1) target= anim=death_')
+        # interiors at night: the candles / fireplace of the tavern light the room (IndoorLights: light volumes, Forward+)
+        $il = @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_tavern,reload,reload1)@400', '--shot-frame=1800')
+        $fail += Invoke-Godot 'indoorlights' $il 300 @('[indoorlights] QC_tavern: 3 light pools')
         # a hostile soldier against the HERO (group 'player' made enemy of TestB): he must run up, swing and wound the hero within the run (the NPC rolls its
         # wishes every 0.2 s like np_character.cpp, so the attack rate of the script means a blow as soon as the last one is over). The hero is drawn while running:
         # he stops for the draw animation (log "hero stopped for the draw") and runs on afterwards
