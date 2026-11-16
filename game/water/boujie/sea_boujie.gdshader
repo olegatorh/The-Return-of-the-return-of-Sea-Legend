@@ -52,6 +52,8 @@ uniform vec3 far_hole = vec3(0.0, 0.0, -1.0);   // far plane only: x, z of the n
 uniform float detail = 1.0;          // ripple strength (bump map + chop) for a close view
 
 uniform vec3 shallow_color = vec3(0.12, 0.42, 0.45);
+global uniform float lin;             // 1 under Forward+ (linear lighting): the plain (non source_color) colours and the sky texture are sRGB values and are linearised
+vec3 to_lin(vec3 c) { return mix(c, pow(max(c, vec3(0.0)), vec3(2.2)), lin); }
 uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
 varying vec3 wpos;
@@ -135,7 +137,7 @@ void fragment() {
         }
         float v = (wall + clamp(lv, 0.01, 0.99)) * 0.25;
         vec2 suv = vec2(clamp(u, 0.002, 0.998), v);
-        refl = mix(textureLod(sky_prev, suv, 1.5).rgb, textureLod(sky_tex, suv, 1.5).rgb, sky_mix) * sky_color;
+        refl = to_lin(mix(textureLod(sky_prev, suv, 1.5).rgb, textureLod(sky_tex, suv, 1.5).rgb, sky_mix)) * sky_color;
     }
 
     // body: deep water colour lit by the sun, with the grey ocean albedo texture as fine ripple shading
@@ -144,7 +146,7 @@ void fragment() {
     vec3 deep = water_color * (1.1 + 1.3 * lit) + vec3(0.004, 0.01, 0.012);
     float chn = clamp(0.5 + 0.5 * crestH / max(amp_total, 0.15), 0.0, 1.0);
     deep *= mix(0.78, 1.28, chn);
-    deep += shallow_color * 0.10 * smoothstep(0.55, 1.0, chn) * (0.4 + 0.6 * lit);     // light through the thin crests
+    deep += to_lin(shallow_color) * 0.10 * smoothstep(0.55, 1.0, chn) * (0.4 + 0.6 * lit);     // light through the thin crests
     deep *= mix(1.0, 0.7 + 0.3 * alb, near);
     vec3 body = deep;
     float zd = 1000.0;
@@ -163,7 +165,7 @@ void fragment() {
         // far away the depth buffer is imprecise: fade the feature out
         bp = clamp(bp + smoothstep(150.0, 440.0, dist), 0.0, 1.0);
         vec3 seen = textureLod(screen_texture, uv, bp * 2.5).rgb;
-        seen = mix(seen, shallow_color * (0.4 + 0.8 * lit) * (0.5 + 0.5 * length(sky_color)), 0.45);
+        seen = mix(seen, to_lin(shallow_color) * (0.4 + 0.8 * lit) * (0.5 + 0.5 * length(sky_color)), 0.45);
         body = mix(seen, deep, bp);
         // shore foam from the depth: where the sea is shallow (island coast, hull waterline) the foam texture shows
         // the foam follows the VERTICAL depth of what is behind the surface (world height of the depth-buffer point), not the view-ray distance: that one grows without
