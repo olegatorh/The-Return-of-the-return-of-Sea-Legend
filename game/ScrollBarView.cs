@@ -34,9 +34,9 @@ public partial class ScrollBarView : Control
         b.ButtonDown += () =>
         {
             Fire(cmd);
-            // xi_scrollbar.cpp: holding the mouse button only repeats the bar's own ChangeValue (no ini command, no script event), so a SCROLLBAR (the quantity of the store screens) changes once per click;
-            // the key repeat (Left / Right held: every frame after RepeatDelay) is what runs the script's decreaseTrade / increaseTrade fast. The goods / crew changer repeats its click.
-            if (mouseClick != null) { holding = cmd; held = 0; next = 0.35; }
+            // Holding the arrow repeats the step (xi_scrollbar.cpp repeats ChangeValue while the button is held). The port's script reads the quantity only through the
+            // decreaseTrade / increaseTrade events, so the repeat runs the same command: first after 0.35 s, then every 0.08 s, from 1.2 s on every 0.03 s.
+            holding = cmd; held = 0; next = 0.35;
         };
         b.ButtonUp += () => holding = null;
         return b;
@@ -50,8 +50,9 @@ public partial class ScrollBarView : Control
     public override void _Process(double delta)
     {
         if (holding == null) return;
+        if (!IsVisibleInTree() || !Input.IsMouseButtonPressed(MouseButton.Left)) { holding = null; return; }
         held += delta;
-        if (held >= next) { Fire(holding); next += 0.08; }
+        while (held >= next) { Fire(holding); next += held > 1.2 ? 0.03 : 0.08; }
     }
 
     public override void _GuiInput(InputEvent e)
