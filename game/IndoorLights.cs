@@ -1,0 +1,125 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using StormScript.Runtime;
+
+namespace SeaDogs;
+
+/// <summary>
+/// Warm light pools of candles, lamps, torches, chandeliers and fireplaces in INTERIORS in the evening and at night (a deliberate addition: the original lights only
+/// the characters with these lights, the walls and floors keep their baked colour). The world materials are unshaded and carry baked vertex light, so the pool is a
+/// light volume: a sphere round the light whose shader rebuilds the world position and the surface normal of every pixel from the depth buffer and adds
+/// (pixel colour x light + a little warm glow) with the lights.ini attenuation, a soft edge and N.L. It follows the clock (<see cref="LocationLamps.Level"/>:
+/// nothing by day), flickers with the light's own flicker factor and a small warm light follows the hero (a lantern's reach) so that a dark room stays readable.
+/// The lights are the ones the location script adds (models.day / night.lights), the same that already light the characters and carry the coronas.
+/// SEADOGS_NOINDOORLIGHTS=1 switches it off; SEADOGS_INDOORK scales the strength.
+/// </summary>
+public static class IndoorLights
+{
+    static readonly bool Off = System.Environment.GetEnvironmentVariable("SEADOGS_NOINDOORLIGHTS") != null;
+    static readonly float K = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_INDOORK"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var k) ? k : 1f;
+    const float MaxRadius = 8.5f;                   // a pool never reaches further than this (a heater's range is 40 m)
+    const float PlayerRadius = 5.5f;
+
+    const string Code = @"
+shader_type spatial;
+render_mode blend_add, unshaded, cull_front, depth_test_disabled, depth_draw_never, fog_disabled;
+uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
+uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
+uniform vec3 lpos = vec3(0.0);
+uniform vec3 col = vec3(1.0, 0.7, 0.4);
+uniform vec3 att = vec3(0.1, 3.0, 0.3);
+uniform float radius = 6.0;
+uniform float gain = 1.0;
+void fragment() {
+    float d = texture(depth_tex, SCREEN_UV).x;
+    vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, d);
+    vec4 vp = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
+    vp.xyz /= vp.w;
+    vec3 wp = (INV_VIEW_MATRIX * vec4(vp.xyz, 1.0)).xyz;
+    vec3 L = lpos - wp;
+    float dist = length(L);
+    if (dist > radius || d <= 0.00001) discard;
+    vec3 n = normalize(cross(dFdx(vp.xyz), dFdy(vp.xyz)));
+    if (dot(n, -vp.xyz) < 0.0) n = -n;
+    n = normalize((INV_VIEW_MATRIX * vec4(n, 0.0)).xyz);
+    float ndl = max(dot(n, L / max(dist, 0.001)), 0.0);
+    float a = 1.0 / (att.x + dist * att.y + dist * dist * att.z);
+    float fade = 1.0 - smoothstep(radius * 0.55, radius, dist);
+    float lit = a * fade * (0.3 + 0.7 * ndl) * gain;
+    vec3 base = texture(screen_tex, SCREEN_UV).rgb;
+    // the lit surface keeps its own colour (x light) and gets a little of the flame's colour so that black corners are not left black
+    ALBEDO = (base * 4.5 + vec3(0.04)) * col * lit;
+}";
+
+    static Shader? shader;
+    sealed class Pool { public MeshInstance3D Node = null!; public ShaderMaterial Mat = null!; public LocationLights.PointLight? Light; public float Base; }
+    sealed class State { public readonly Dictionary<LocationLights.PointLight, Pool> Pools = new(); public Pool? Hero; public Node3D Root = null!; }
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LocationView, State> states = new();
+
+    static bool Wanted(string type) => type.Equals("candle", StringComparison.OrdinalIgnoreCase) || type.Equals("candelabrum", StringComparison.OrdinalIgnoreCase)
+        || type.Equals("chandelier", StringComparison.OrdinalIgnoreCase) || type.Equals("heater", StringComparison.OrdinalIgnoreCase)
+        || type.StartsWith("torchlight", StringComparison.OrdinalIgnoreCase) || type.Equals("lamp", StringComparison.OrdinalIgnoreCase);
+
+    static Pool NewPool(Node parent, string name, Color col, Vector3 att, float radius)
+    {
+        shader ??= new Shader { Code = Code };
+        var mat = new ShaderMaterial { Shader = shader, RenderPriority = 9 };
+        mat.SetShaderParameter("col", new Vector3(col.R, col.G, col.B));
+        mat.SetShaderParameter("att", att);
+        mat.SetShaderParameter("radius", radius);
+        var mi = new MeshInstance3D
+        {
+            Mesh = new SphereMesh { Radius = radius, Height = radius * 2f, RadialSegments = 24, Rings = 12 }, MaterialOverride = mat, Name = name,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, ExtraCullMargin = 2f, Visible = false,
+        };
+        parent.AddChild(mi);
+        return new Pool { Node = mi, Mat = mat };
+    }
+
+    public static void Tick(LocationView loc, Interp it, float dt)
+    {
+        if (Off || !ModelFactory.ForwardPlus) return;
+        var st = states.GetOrCreateValue(loc);
+        float lvl = loc.Indoor ? LocationLamps.Level(LocationLamps.Hour(it)) : 0f;
+        if (lvl <= 0.001f)
+        {
+            foreach (var p in st.Pools.Values) p.Node.Visible = false;
+            if (st.Hero != null) st.Hero.Node.Visible = false;
+            return;
+        }
+        // new lights of this location (the script adds them when the location is built)
+        foreach (var l in LocationLights.Lights)
+        {
+            if (!ReferenceEquals(l.Owner, loc) || st.Pools.ContainsKey(l) || !Wanted(l.Type.Name)) continue;
+            var c = l.Type.Color;
+            if (c.R + c.G + c.B < 0.3f) c = new Color(1.2f, 0.7f, 0.4f);                                  // candelabrum: black in lights.ini
+            float mx = Math.Max(c.R, Math.Max(c.G, c.B));
+            c = new Color(c.R / mx, c.G / mx, c.B / mx).Lerp(new Color(1f, 0.82f, 0.58f), 0.35f);       // the colour only (strength comes from the attenuation): a gentler, less red flame
+            float r = Math.Min(MaxRadius, Math.Max(2.5f, l.Type.Range));
+            if (l.Type.Name.Equals("candle", StringComparison.OrdinalIgnoreCase)) r = Math.Min(r, 5f);
+            var p = NewPool(loc, "IndoorLight_" + l.Type.Name, c, new Vector3(l.Type.Att0, l.Type.Att1, l.Type.Att2), r);
+            p.Light = l; p.Node.Position = l.Pos;
+            st.Pools[l] = p;
+        }
+        foreach (var kv in st.Pools.ToArray())
+        {
+            if (!GodotObject.IsInstanceValid(kv.Value.Node) || !LocationLights.Lights.Contains(kv.Key)) { if (GodotObject.IsInstanceValid(kv.Value.Node)) kv.Value.Node.QueueFree(); st.Pools.Remove(kv.Key); continue; }
+            float g = lvl * kv.Key.Gain * kv.Key.K * K;
+            kv.Value.Node.Visible = g > 0.01f;
+            kv.Value.Mat.SetShaderParameter("gain", g);
+            kv.Value.Mat.SetShaderParameter("lpos", kv.Value.Node.GlobalPosition);
+        }
+        // the hero's own reach of light: warm, soft, short
+        var hero = CharacterView.All.Values.FirstOrDefault(c => c.IsPlayer && c.Placed);
+        if (hero != null)
+        {
+            st.Hero ??= NewPool(loc, "IndoorLight_hero", new Color(1.1f, 0.75f, 0.5f), new Vector3(1.0f, 0.5f, 0.12f), PlayerRadius);
+            st.Hero.Node.GlobalPosition = hero.GlobalPosition + new Vector3(0f, 1.6f, 0f);
+            st.Hero.Node.Visible = true;
+            st.Hero.Mat.SetShaderParameter("gain", lvl * 0.55f * K);
+            st.Hero.Mat.SetShaderParameter("lpos", st.Hero.Node.GlobalPosition);
+        }
+    }
+}
