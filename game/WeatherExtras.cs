@@ -48,7 +48,7 @@ public partial class WeatherFx
             {
                 int cnt = mesh.GetSurfaceCount();
                 for (int s = 0; s < cnt; s++)
-                    if (mi.GetActiveMaterial(s) is StandardMaterial3D { VertexColorUseAsAlbedo: true } m && tintSet.Add(m)) { tintMats.Add(m); m.AlbedoColor = LastTint; ApplyFill(m); }
+                    if (mi.GetActiveMaterial(s) is StandardMaterial3D { VertexColorUseAsAlbedo: true } m && !m.HasMeta("window") && tintSet.Add(m)) { tintMats.Add(m); m.AlbedoColor = LastTint; ApplyFill(m); }
             }
             foreach (var c in n.GetChildren()) stack.Push(c);
         }

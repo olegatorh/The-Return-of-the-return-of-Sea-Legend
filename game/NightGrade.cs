@@ -13,7 +13,7 @@ public static class NightGrade
 {
     public static readonly bool Off = System.Environment.GetEnvironmentVariable("SEADOGS_NODARKNIGHT") != null;
 
-    static readonly float NightMin = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_NIGHTMIN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var nm) ? nm : 0.72f;       // outdoor night multiplier (0.42 was too dark: nothing readable; 0.72 gives about 3/4 of the baked night brightness)
+    static readonly float NightMin = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_NIGHTMIN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var nm) ? nm : 0.52f;       // outdoor night multiplier (0.42 was too dark: nothing readable; 0.72 gives about 3/4 of the baked night brightness)
     // (hour, outdoor multiplier) - linear light
     static readonly (float h, float f)[] Curve = BuildCurve();
     static (float h, float f)[] BuildCurve() => new (float, float)[]
@@ -44,7 +44,7 @@ public static class NightGrade
     static readonly float MoonK = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_MOON"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mk) ? mk : 1f;
     /// <summary>Moonlight fill added to the world materials as a textured emission (baked night vertex light is almost black in a jungle): the shapes of ground and walls stay readable.</summary>
     public static Color Fill = Colors.Black;
-    static readonly float FillK = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_MOONFILL"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fk) ? fk : 1f;
+    static readonly float FillK = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_MOONFILL"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fk) ? fk : 0.75f;
     static readonly Color Moon = new(1f - 0.2f * MoonK, 1f - 0.07f * MoonK, 1f + 0.22f * MoonK);
 
     static float easedLinear = 1f, easedW;

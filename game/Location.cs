@@ -59,6 +59,7 @@ public partial class LocationView : Node3D
         LandFlags.Tick(it);
         LocationLamps.Tick(this, it, dt);
         IndoorLights.Tick(this, it, dt);
+        NightGlow.Tick(this, dt);
         foreach (var (node, sp) in spinners) node.Rotation += sp * dt;
         foreach (var (mats, sp) in sliders)
         {
@@ -250,6 +251,7 @@ public partial class LocationView : Node3D
             if (sunShadows == null) { sunShadows = new SunShadows(this); AddChild(sunShadows); }      // indoors too: its WorldEnvironment brings the ambient light the shaded characters need
             if (!Indoor) SunShadows.Prepare(node, name, foamModel);
         }
+        NightGlow.Prepare(this, node, name);
         AddChild(node);
         // collision for the follow camera (it must not look through walls): triangle meshes of the visible parts, no characters
         if (node.Visible && !foamModel && !name.EndsWith("_l", StringComparison.OrdinalIgnoreCase))

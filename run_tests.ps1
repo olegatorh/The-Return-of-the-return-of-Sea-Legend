@@ -248,6 +248,8 @@ if ($Sea) {
         $env:SEADOGS_GRADELOG = '1'
         $fail += Invoke-Godot 'nightref' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_port,reload,reload1)@400', '--shot-frame=1500') 300 @('[grade] tint weather (1, 1, 1, 1)')
         Remove-Item Env:SEADOGS_GRADELOG
+        # lit windows and street lamp pools at night (NightGlow / IndoorLights outdoors): the windows of the night town are found and the lamps get light pools
+        $fail += Invoke-Godot 'nightglow' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--at=2.0,0,-1.0,0.9@1200', '--shot-frame=2200') 300 @('[nightglow] QC_town: ')
         # interiors at night: the candles / fireplace of the tavern light the room (IndoorLights: light volumes, Forward+)
         $il = @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_tavern,reload,reload1)@400', '--shot-frame=1800')
         $fail += Invoke-Godot 'indoorlights' $il 300 @('[indoorlights] QC_tavern: 3 light pools')

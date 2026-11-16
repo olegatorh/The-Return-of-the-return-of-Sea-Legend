@@ -157,6 +157,7 @@ public static class ModelFactory
         string? file = index >= 0 && index < g.Materials.Count ? g.Materials[index].Textures[0] : null;
         if (file != null)
         {
+            mat.SetMeta("tex", file);                          // the texture file name (NightGlow finds the window materials by it)
             string? rel = null;
             if (file.Equals("shadow.tga", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(shadowPath))
             {

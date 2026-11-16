@@ -130,7 +130,7 @@ void vertex() {
 
 void fragment() {
     vec4 t = texture(tex, vuv);
-    ALBEDO = min(t.rgb * vcol * 2.0, vec3(1.0)) * night_dark * night_dark;
+    ALBEDO = min(t.rgb * vcol * 2.0, vec3(1.0)) * night_dark * night_dark * night_dark;      // the grass is darker than the ground at night (its own light, no moon fill)
     ALPHA = t.a * valpha;
     ALPHA_SCISSOR_THRESHOLD = 0.32;
 }";
