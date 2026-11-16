@@ -880,15 +880,23 @@ void fragment() {
         {
             var grp = locs.Find(g, false);
             if (grp == null) continue;
+            // LocatorArray::FindNearesLocatorCl: of a group only the NEAREST locator whose radius covers the character counts (several overlapping reload locators
+            // must not all fire: the script's lockedReloadLocator only guards the one the hero emerged on, the others would send him straight back)
+            string? nearest = null; float best = float.MaxValue;
             foreach (var l in grp.Children)
             {
                 float dx = Num(l.Find("x", false)) - x, dz = Num(l.Find("z", false)) - z;     // plan distance; some locators sit well below/above the floor
                 float r = Num(l.Find("radius", false));
-                bool inside = dx * dx + dz * dz <= r * r;
-                var key = (g, l.Name);
-                if (inside && !insideLocators.ContainsKey(key)) { insideLocators[key] = 0f; (entered ??= new()).Add(key); }
-                else if (inside) insideLocators[key] += dt;
-                else if (insideLocators.Remove(key, out var t)) (left ??= new()).Add((g, l.Name, t));
+                float d = dx * dx + dz * dz;
+                if (r > 0f && d < r * r && d < best) { best = d; nearest = l.Name; }
+            }
+            foreach (var key in new List<(string, string)>(insideLocators.Keys))
+                if (key.Item1 == g && key.Item2 != nearest && insideLocators.Remove(key, out var t)) (left ??= new()).Add((g, key.Item2, t));
+            if (nearest != null)
+            {
+                var key = (g, nearest);
+                if (!insideLocators.ContainsKey(key)) { insideLocators[key] = 0f; (entered ??= new()).Add(key); }
+                else insideLocators[key] += dt;
             }
         }
         if (left != null)
