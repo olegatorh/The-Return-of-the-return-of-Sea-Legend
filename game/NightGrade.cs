@@ -30,7 +30,7 @@ public static class NightGrade
     }
 
     /// <summary>Interiors go much darker than the outdoors: about half of the outdoor multiplier at night (0.42 -> 0.10).</summary>
-    public static float Indoor(float hour) => Math.Clamp(1f - (1f - Outdoor(hour)) * 1.25f, 0.40f, 1f);
+    public static float Indoor(float hour) => Math.Clamp(1f - (1f - Outdoor(hour)) * 1.5f, 0.40f, 1f);
 
     /// <summary>0 by day .. 1 in the deep night: how much of the moonlight grading applies.</summary>
     public static float NightAmount(float hour) => Math.Clamp((1f - Outdoor(hour)) / (1f - NightMin), 0f, 1f);
@@ -42,6 +42,9 @@ public static class NightGrade
     /// <summary>Per channel albedo factor: the night is cool (moonlight: red down, blue up), so the dark scene reads blue rather than black / grey.</summary>
     public static Color AlbedoTint = Colors.White;
     static readonly float MoonK = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_MOON"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mk) ? mk : 1f;
+    /// <summary>Moonlight fill added to the world materials as a textured emission (baked night vertex light is almost black in a jungle): the shapes of ground and walls stay readable.</summary>
+    public static Color Fill = Colors.Black;
+    static readonly float FillK = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_MOONFILL"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fk) ? fk : 1f;
     static readonly Color Moon = new(1f - 0.2f * MoonK, 1f - 0.07f * MoonK, 1f + 0.22f * MoonK);
 
     static float easedLinear = 1f, easedW;
@@ -57,6 +60,7 @@ public static class NightGrade
         if (snap) { easedLinear = tgt; easedW = tw; }
         else { float k = 1f - MathF.Exp(-dt / 1.4f); easedLinear += (tgt - easedLinear) * k; easedW += (tw - easedW) * k; }
         Linear = easedLinear;
+        Fill = indoor || Off ? Colors.Black : new Color(0.105f * easedW * FillK, 0.14f * easedW * FillK, 0.217f * easedW * FillK);
         AlbedoFactor = ModelFactory.ForwardPlus ? MathF.Pow(Linear, 1f / 2.2f) : Linear;
         AlbedoTint = new Color(AlbedoFactor * Mathf.Lerp(1f, Moon.R, easedW), AlbedoFactor * Mathf.Lerp(1f, Moon.G, easedW), AlbedoFactor * Mathf.Lerp(1f, Moon.B, easedW));
         RenderingServer.GlobalShaderParameterSet("night_dark", MathF.Pow(Linear, 0.8f));      // the water (a little gentler: it carries the moon / sky reflection)

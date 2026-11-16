@@ -48,7 +48,7 @@ public partial class WeatherFx
             {
                 int cnt = mesh.GetSurfaceCount();
                 for (int s = 0; s < cnt; s++)
-                    if (mi.GetActiveMaterial(s) is StandardMaterial3D { VertexColorUseAsAlbedo: true } m && tintSet.Add(m)) { tintMats.Add(m); m.AlbedoColor = LastTint; }
+                    if (mi.GetActiveMaterial(s) is StandardMaterial3D { VertexColorUseAsAlbedo: true } m && tintSet.Add(m)) { tintMats.Add(m); m.AlbedoColor = LastTint; ApplyFill(m); }
             }
             foreach (var c in n.GetChildren()) stack.Push(c);
         }
@@ -62,6 +62,17 @@ public partial class WeatherFx
 
     static readonly bool GradeLog = System.Environment.GetEnvironmentVariable("SEADOGS_GRADELOG") != null;
     float gradeLogT;
+
+    static void ApplyFill(StandardMaterial3D m)
+    {
+        var f = NightGrade.Fill;
+        bool on = f.R + f.G + f.B > 0.0004f;
+        if (m.EmissionEnabled != on) m.EmissionEnabled = on;
+        if (!on) return;
+        m.Emission = f; m.EmissionOperator = BaseMaterial3D.EmissionOperatorEnum.Multiply; m.EmissionEnergyMultiplier = 1f;
+        if (m.EmissionTexture != m.AlbedoTexture) m.EmissionTexture = m.AlbedoTexture;
+        if (GradeLog && System.Environment.GetEnvironmentVariable("SEADOGS_FILLLOG") != null) GD.Print($"[fill] {m.ResourceName} emission {m.Emission} energy {m.EmissionEnergyMultiplier} intensity {m.EmissionIntensity} op {m.EmissionOperator} tex {m.EmissionTexture != null}");
+    }
 
     void TintSync(float dt)
     {
@@ -89,7 +100,7 @@ public partial class WeatherFx
         if (MathF.Abs(eff.R - tintApplied.R) + MathF.Abs(eff.G - tintApplied.G) + MathF.Abs(eff.B - tintApplied.B) > 0.006f)
         {
             tintApplied = eff;
-            foreach (var m in tintMats) if (GodotObject.IsInstanceValid(m)) m.AlbedoColor = eff;
+            foreach (var m in tintMats) if (GodotObject.IsInstanceValid(m)) { m.AlbedoColor = eff; ApplyFill(m); }
         }
     }
 
