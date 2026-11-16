@@ -339,6 +339,11 @@ void fragment() { ALBEDO = fog_col.rgb; ALPHA = a * fog_col.a; }";
         env.FogLightColor = fog;
         env.FogDensity = density;
         env.FogSkyAffect = 0f;
+        // Forward+ only (the Compatibility renderer has no screen-space effects): ambient occlusion darkens corners, under eaves, round roots and feet
+        if (RenderingServer.GetCurrentRenderingMethod() == "forward_plus" && System.Environment.GetEnvironmentVariable("SEADOGS_NOSSAO") == null)
+        {
+            env.SsaoEnabled = true; env.SsaoRadius = 1.2f; env.SsaoIntensity = 2.0f; env.SsaoPower = 1.6f; env.SsaoDetail = 0.5f;
+        }
     }
 
     // The sky box of the original (4 side strips of sky_side + sky_up) drawn by a shader on a sphere around the camera: the box faces are looked up by
