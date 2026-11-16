@@ -236,6 +236,9 @@ if ($Sea) {
         # a killed man whose model is rebuilt (looting re-equips the body: a cuirass -> SetNewModelToChar) must keep lying in his death pose, not stand up in the bind pose
         $dk = @('--ctl=Quick_Load@200', '--goto=goto.goto2@300', '--call=LAi_SetWarriorType(#Terry++Snider)@400', '--call=LAi_KillCharacter(#Terry++Snider)@500', '--call=SetNewModelToChar(#Terry++Snider)@700', '--shot-frame=900')
         $fail += Invoke-Godot 'deadkeep' $dk 300 @('[model] dead body Terry  Snider rebuilt: stays in death')
+        # searching a corpse (Dead_OpenBoxProcedure -> itemsbox -> exit) must not stand it up: after closing the box the body still plays a death clip
+        $dl = @('--ctl=Quick_Load@200', '--goto=goto.goto2@300', '--call=LAi_SetWarriorType(#Terry++Snider)@400', '--bring=Terry__Snider:0.6@450', '--call=LAi_KillCharacter(#Terry++Snider)@500', '--call=Dead_OpenBoxProcedure()@800', '--click=EXIT_BTN@1000', '--shot-frame=1400')
+        $fail += Invoke-Godot 'deadloot' $dl 300 @('task=Dead pos=(-7,9,1,3,-0,1) target= anim=death_')
         # a hostile soldier against the HERO (group 'player' made enemy of TestB): he must run up, swing and wound the hero within the run (the NPC rolls its
         # wishes every 0.2 s like np_character.cpp, so the attack rate of the script means a blow as soon as the last one is over). The hero is drawn while running:
         # he stops for the draw animation (log "hero stopped for the draw") and runs on afterwards

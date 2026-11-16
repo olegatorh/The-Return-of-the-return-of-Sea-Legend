@@ -531,6 +531,7 @@ void fragment() {
     void PlayIdle()
     {
         if (rig == null) return;
+        if (task == Task.Dead) return;                                      // a corpse never idles (looting a body used to stand it up in "idle_9")
         if (isSwim) { if (playing != "swim" && rig.Play("swim", true)) playing = "swim"; return; }
         if (Busy && !rig.Finished) return;                                  // let a swing, a draw, a shot or a reaction finish
         if (Blocking && fightMode) { if (playing != "block" && rig.Play("block", true)) playing = "block"; return; }
