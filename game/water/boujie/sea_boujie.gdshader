@@ -86,7 +86,7 @@ vec2 bump_xy(vec2 p, float fr) {
 // distance along the view ray between the water surface and the opaque thing behind it (the original depth_from_water_to_object)
 float scene_depth_diff(vec2 uv, mat4 inv_proj, vec3 view_pos) {
     float raw = textureLod(depth_texture, uv, 0.0).r;
-    vec3 ndc = vec3(uv * 2.0 - 1.0, raw * 2.0 - 1.0);      // OpenGL: depth in 0..1 -> clip -1..1
+    vec3 ndc = vec3(uv * 2.0 - 1.0, lin > 0.5 ? raw : raw * 2.0 - 1.0);      // OpenGL: depth in 0..1 -> clip -1..1; Vulkan (Forward+): the depth is already the clip z
     vec4 v = inv_proj * vec4(ndc, 1.0);
     v.xyz /= v.w;
     return -v.z - (-view_pos.z);
@@ -171,7 +171,7 @@ void fragment() {
         // the foam follows the VERTICAL depth of what is behind the surface (world height of the depth-buffer point), not the view-ray distance: that one grows without
         // limit at a grazing angle, so a shallow beach seen from the shore or a pile seen from the pier got no foam
         float rawd = textureLod(depth_texture, SCREEN_UV, 0.0).r;
-        vec4 sv = INV_PROJECTION_MATRIX * vec4(vec3(SCREEN_UV * 2.0 - 1.0, rawd * 2.0 - 1.0), 1.0);
+        vec4 sv = INV_PROJECTION_MATRIX * vec4(vec3(SCREEN_UV * 2.0 - 1.0, lin > 0.5 ? rawd : rawd * 2.0 - 1.0), 1.0);
         sv.xyz /= sv.w;
         float vdepth = wpos.y - (INV_VIEW_MATRIX * vec4(sv.xyz, 1.0)).y;
         float vend = shore_end * 0.8;
