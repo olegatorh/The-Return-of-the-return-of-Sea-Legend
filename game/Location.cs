@@ -220,6 +220,22 @@ public partial class LocationView : Node3D
         GD.Print($"[location] paths: textures='{texturesPath}' light='{lightPath}' shadow='{shadowPath}'");
         var node = ModelFactory.Build(g, name, texturesPath, cols, shadowPath.Length > 0 ? "lighting" + (char)92 + shadowPath.Trim((char)92) + (char)92 + modelsPath.Trim((char)92) : null);
         if (GameAssets.Prof) GD.Print($"[load] model {name}: {(System.Diagnostics.Stopwatch.GetTimestamp() - tModel) * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0} ms (textures {GameAssets.DecodeMs - texBefore:0} ms; textures so far {GameAssets.DecodeCount}, {GameAssets.DecodeMs:0} ms)");
+        // "<model>_fl": the light cones of a lighthouse (models.night.light, texture mayak_light.tga: orange fading to black). The engine draws them blended; as opaque
+        // geometry the black ends of the cones were solid dark wedges. Additive, unlit, no depth write, both faces
+        if (name.EndsWith("_fl", StringComparison.OrdinalIgnoreCase) && System.Environment.GetEnvironmentVariable("SEADOGS_NOFLARE") == null)
+            foreach (var c in node.GetChildren())
+                if (c is MeshInstance3D { Mesh: { } fm } fmi)
+                    for (int si = 0; si < fm.GetSurfaceCount(); si++)
+                    {
+                        var old = fm.SurfaceGetMaterial(si) as BaseMaterial3D;
+                        fmi.SetSurfaceOverrideMaterial(si, new StandardMaterial3D
+                        {
+                            AlbedoTexture = old?.AlbedoTexture, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, BlendMode = BaseMaterial3D.BlendModeEnum.Add,
+                            Transparency = BaseMaterial3D.TransparencyEnum.Alpha, CullMode = BaseMaterial3D.CullModeEnum.Disabled, DisableReceiveShadows = true,
+                            AlbedoColor = new Color(1f, 1f, 1f, 0.8f),
+                        });
+                        fmi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+                    }
         bool foamModel = IsFoamModel(name);
         if (foamModel) LocationWater.PrepareSeabed(node);   // shore/sea-bottom mesh under the sea: feeds the water shader's depth (colour, shore foam)
         // the "<model>_l" file only carries the locator labels; its stub geometry (one triangle with the "govno.tga" placeholder texture) is never drawn
