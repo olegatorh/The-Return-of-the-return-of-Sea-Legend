@@ -142,6 +142,8 @@ public static class ModelFactory
         return r;
     }
 
+    public static readonly bool ForwardPlus = RenderingServer.GetCurrentRenderingMethod() == "forward_plus";
+
     public static StandardMaterial3D MakeMaterial(GmFile g, int index, string? texturesPath, bool lit, string? shadowPath = null)
     {
         var mat = new StandardMaterial3D
@@ -149,6 +151,7 @@ public static class ModelFactory
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
             CullMode = BaseMaterial3D.CullModeEnum.Disabled,
             VertexColorUseAsAlbedo = lit,
+            VertexColorIsSrgb = ForwardPlus,                    // Forward+ lights in linear space: the baked vertex light is sRGB-coded (Compatibility shows the raw value)
             TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
         };
         string? file = index >= 0 && index < g.Materials.Count ? g.Materials[index].Textures[0] : null;
