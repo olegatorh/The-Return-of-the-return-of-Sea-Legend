@@ -48,6 +48,10 @@ public static class NightGrade
     static readonly Color Moon = new(1f - 0.2f * MoonK, 1f - 0.07f * MoonK, 1f + 0.22f * MoonK);
 
     static float easedLinear = 1f, easedW;
+    /// <summary>0 by day .. 1 in the deep night (eased like the grade): the sun shadow light turns into a faint blue moon with it.</summary>
+    public static float W => easedW;
+    /// <summary>SEADOGS_OLDNIGHT=1: the lighting of the first night builds (white moon light, strong white-ish pools): only to measure before / after.</summary>
+    public static readonly bool Old = System.Environment.GetEnvironmentVariable("SEADOGS_OLDNIGHT") != null;
     static readonly bool Log = System.Environment.GetEnvironmentVariable("SEADOGS_GRADELOG") != null;
     static float logT;
 
@@ -60,10 +64,11 @@ public static class NightGrade
         if (snap) { easedLinear = tgt; easedW = tw; }
         else { float k = 1f - MathF.Exp(-dt / 1.4f); easedLinear += (tgt - easedLinear) * k; easedW += (tw - easedW) * k; }
         Linear = easedLinear;
-        Fill = indoor || Off ? Colors.Black : new Color(0.105f * easedW * FillK, 0.14f * easedW * FillK, 0.217f * easedW * FillK);
+        Fill = indoor || Off ? Colors.Black : Old ? new Color(0.105f * easedW * 0.75f, 0.14f * easedW * 0.75f, 0.217f * easedW * 0.75f) : new Color(0.045f * easedW * FillK, 0.085f * easedW * FillK, 0.24f * easedW * FillK);
         AlbedoFactor = ModelFactory.ForwardPlus ? MathF.Pow(Linear, 1f / 2.2f) : Linear;
         AlbedoTint = new Color(AlbedoFactor * Mathf.Lerp(1f, Moon.R, easedW), AlbedoFactor * Mathf.Lerp(1f, Moon.G, easedW), AlbedoFactor * Mathf.Lerp(1f, Moon.B, easedW));
-        RenderingServer.GlobalShaderParameterSet("night_dark", MathF.Pow(Linear, 0.8f));      // the water (a little gentler: it carries the moon / sky reflection)
+        RenderingServer.GlobalShaderParameterSet("night_dark", MathF.Pow(Linear, 0.8f));
+        RenderingServer.GlobalShaderParameterSet("night_w", easedW);      // the water (a little gentler: it carries the moon / sky reflection)
         if (Log && (logT += dt) > 0.25f) { logT = 0f; GD.Print($"[grade] hour {hour:0.00} indoor {indoor} target {tgt:0.00} linear {Linear:0.00} w {easedW:0.00} snap {snap} sunshadow {SunShadows.Strength:0.00} lamps {LocationLamps.Eased:0.00}"); }
     }
 }

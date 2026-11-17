@@ -43,6 +43,7 @@ public partial class GrassView : Node3D
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_opaque;
 global uniform float night_dark;       // NightGrade: the night light multiplier (1 by day)
+global uniform float night_w;          // NightGrade: 0 by day .. 1 deep night
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 cam;
 uniform vec4 ph0;      // phase0, cosPh1, sinPh2, sinPh5
@@ -130,7 +131,7 @@ void vertex() {
 
 void fragment() {
     vec4 t = texture(tex, vuv);
-    ALBEDO = min(t.rgb * vcol * 2.0, vec3(1.0)) * night_dark * night_dark * night_dark;      // the grass is darker than the ground at night (its own light, no moon fill)
+    ALBEDO = min(t.rgb * vcol * 2.0, vec3(1.0)) * night_dark * night_dark * night_dark * mix(vec3(1.0), vec3(0.62, 0.82, 1.35), night_w);      // the grass is darker than the ground at night and cool blue (its own light, no moon fill)
     ALPHA = t.a * valpha;
     ALPHA_SCISSOR_THRESHOLD = 0.32;
 }";

@@ -83,7 +83,7 @@ public static class NightGlow
                 shown++;
                 if (sp.Node == null)
                 {
-                    var (node, mat) = IndoorLights.MakePool(loc, "WindowGlow", new Color(1f, 0.72f, 0.42f), new Vector3(0.25f, 1.6f, 0.35f), 5.0f, 0.10f);
+                    var (node, mat) = IndoorLights.MakePool(loc, "WindowGlow", IndoorLights.Amber, new Vector3(0.25f, 1.6f, 0.35f), 5.0f, 0.10f);
                     sp.Node = node; sp.Mat = mat; node.Position = sp.Pos;
                 }
                 sp.Node.Visible = true;

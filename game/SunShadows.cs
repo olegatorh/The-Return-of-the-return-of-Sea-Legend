@@ -17,6 +17,7 @@ public sealed partial class SunShadows : Node3D
     public static readonly bool Enabled = ModelFactory.ForwardPlus && System.Environment.GetEnvironmentVariable("SEADOGS_NOSUNSHADOWS") == null;
     public static float Strength;                          // 0..1: how much real sun the location has now (the old blob of the characters fades in below ~0.25)
     static readonly float KMax = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_SUNK"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var kk) ? kk : 0.75f;
+    const float MoonCut = 0.8f;                            // the moon light is this much weaker than the sun (share of k)
     const float NLAvg = 0.64f;                             // average N.L of a lit surface (ground at ~40 degrees of sun height)
     const float MinElevation = 0.42f;                      // sin of the lowest sun height used for shadows (long grazing shadows are all acne and no beauty)
     static readonly bool Log = System.Environment.GetEnvironmentVariable("SEADOGS_SUNLOG") != null;
@@ -59,12 +60,16 @@ public sealed partial class SunShadows : Node3D
         }
         strength += (target - strength) * Math.Min(dt * 1.5f, 1f);
         Strength = strength;
-        float k = KMax * strength;
+        // at night the "sun" of the record is the moon: a faint deep-blue light with little contrast (a white N.L term made the houses flat grey-white and faceted)
+        float nw = owner.Indoor || NightGrade.Old ? 0f : NightGrade.W;
+        float k = KMax * strength * (1f - MoonCut * nw);
         {
-            env.AmbientLightColor = System.Environment.GetEnvironmentVariable("SEADOGS_AMBDBG") != null ? new Color(1f, 0f, 0f) : Colors.White;
+            var amb = Colors.White.Lerp(new Color(0.72f, 0.84f, 1.0f), nw);
+            env.AmbientLightColor = System.Environment.GetEnvironmentVariable("SEADOGS_AMBDBG") != null ? new Color(1f, 0f, 0f) : amb;
             env.AmbientLightEnergy = 1f - NLAvg * k;
         }
         light.Visible = strength > 0.02f;
+        light.LightColor = Colors.White.Lerp(new Color(0.30f, 0.48f, 1.0f), nw);
         light.LightEnergy = k;
         // the ray: the weather's SunDir points to the sun; flattened no lower than MinElevation
         var d = -LocationLights.SunDir;

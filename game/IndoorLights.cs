@@ -21,7 +21,8 @@ public static class IndoorLights
     static readonly float K = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_INDOORK"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var k) ? k : 1f;
     const float MaxRadius = 8.5f;                   // a pool never reaches further than this (a heater's range is 40 m)
     const float PlayerRadius = 5.5f;
-    const float OutdoorRadius = 9f, OutdoorK = 1.3f;     // a street lamp: a wider, softer pool than a candle
+    public static readonly Color Amber = new(1f, 0.52f, 0.2f);        // the colour of every flame / lamp pool
+    const float OutdoorRadius = 8f, OutdoorK = 0.95f;     // a street lamp: a wider, softer pool than a candle
 
     static bool Lamp(string type) => type.Equals("lamp", StringComparison.OrdinalIgnoreCase) || type.Equals("heater", StringComparison.OrdinalIgnoreCase) || type.StartsWith("torchlight", StringComparison.OrdinalIgnoreCase);
 
@@ -36,6 +37,8 @@ uniform vec3 att = vec3(0.1, 3.0, 0.3);
 uniform float radius = 6.0;
 uniform float gain = 1.0;
 uniform float floor_k = 0.04;
+uniform float tex_k = 4.5;       // how much of the surface colour is lit (the texture stays visible)
+uniform float soft = 0.0;        // 1: a soft cap of the pool strength (no blown-out white next to a lamp)
 void fragment() {
     float d = texture(depth_tex, SCREEN_UV).x;
     vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, d);
@@ -52,9 +55,10 @@ void fragment() {
     float a = 1.0 / (att.x + dist * att.y + dist * dist * att.z);
     float fade = 1.0 - smoothstep(radius * 0.55, radius, dist);
     float lit = a * fade * (0.3 + 0.7 * ndl) * gain;
+    lit = mix(lit, lit / (1.0 + lit), soft);
     vec3 base = texture(screen_tex, SCREEN_UV).rgb;
     // the lit surface keeps its own colour (x light) and gets a little of the flame's colour so that black corners are not left black
-    ALBEDO = (base * 4.5 + vec3(floor_k)) * col * lit;
+    ALBEDO = (base * tex_k + vec3(floor_k)) * col * lit;
 }";
 
     static Shader? shader;
@@ -69,11 +73,11 @@ void fragment() {
     /// <summary>A light volume for other night effects (window spill): the node (visible = false at first) and its material (parameters gain, lpos).</summary>
     public static (MeshInstance3D node, ShaderMaterial mat) MakePool(Node parent, string name, Color col, Vector3 att, float radius, float floorK)
     {
-        var p = NewPool(parent, name, col, att, radius, floorK);
+        var p = NewPool(parent, name, col, att, radius, floorK, 3.0f, 1f);
         return (p.Node, p.Mat);
     }
 
-    static Pool NewPool(Node parent, string name, Color col, Vector3 att, float radius, float floorK = 0.04f)
+    static Pool NewPool(Node parent, string name, Color col, Vector3 att, float radius, float floorK = 0.04f, float texK = 4.5f, float soft = 0f)
     {
         shader ??= new Shader { Code = Code };
         var mat = new ShaderMaterial { Shader = shader, RenderPriority = 9 };
@@ -81,6 +85,8 @@ void fragment() {
         mat.SetShaderParameter("att", att);
         mat.SetShaderParameter("radius", radius);
         mat.SetShaderParameter("floor_k", floorK);
+        mat.SetShaderParameter("tex_k", texK);
+        mat.SetShaderParameter("soft", soft);
         var mi = new MeshInstance3D
         {
             Mesh = new SphereMesh { Radius = radius, Height = radius * 2f, RadialSegments = 24, Rings = 12 }, MaterialOverride = mat, Name = name,
@@ -109,10 +115,10 @@ void fragment() {
             var c = l.Type.Color;
             if (c.R + c.G + c.B < 0.3f) c = new Color(1.2f, 0.7f, 0.4f);                                  // candelabrum: black in lights.ini
             float mx = Math.Max(c.R, Math.Max(c.G, c.B));
-            c = new Color(c.R / mx, c.G / mx, c.B / mx).Lerp(new Color(1f, 0.82f, 0.58f), 0.35f);       // the colour only (strength comes from the attenuation): a gentler, less red flame
-            float r = Math.Min(outdoor ? OutdoorRadius : MaxRadius, Math.Max(2.5f, l.Type.Range));
+            c = NightGrade.Old ? new Color(c.R / mx, c.G / mx, c.B / mx).Lerp(new Color(1f, 0.82f, 0.58f), 0.35f) : new Color(c.R / mx, c.G / mx, c.B / mx).Lerp(Amber, 0.5f);       // the colour only (strength comes from the attenuation): warm amber, never white
+            float r = Math.Min(outdoor ? (NightGrade.Old ? 9f : OutdoorRadius) : MaxRadius, Math.Max(2.5f, l.Type.Range));
             if (l.Type.Name.Equals("candle", StringComparison.OrdinalIgnoreCase)) r = Math.Min(r, 5f);
-            var p = NewPool(loc, "IndoorLight_" + l.Type.Name, c, new Vector3(l.Type.Att0, l.Type.Att1, l.Type.Att2), r, outdoor ? 0.13f : 0.06f);
+            var p = NewPool(loc, "IndoorLight_" + l.Type.Name, c, new Vector3(l.Type.Att0, l.Type.Att1, l.Type.Att2), r, outdoor ? (NightGrade.Old ? 0.13f : 0.05f) : 0.05f, outdoor ? (NightGrade.Old ? 3f : 2.4f) : 4.5f, outdoor && !NightGrade.Old ? 1f : 0f);
             p.Light = l; p.Node.Position = l.Pos;
             st.Pools[l] = p;
         }
@@ -120,7 +126,7 @@ void fragment() {
         foreach (var kv in st.Pools.ToArray())
         {
             if (!GodotObject.IsInstanceValid(kv.Value.Node) || !LocationLights.Lights.Contains(kv.Key)) { if (GodotObject.IsInstanceValid(kv.Value.Node)) kv.Value.Node.QueueFree(); st.Pools.Remove(kv.Key); continue; }
-            float g = lvl * kv.Key.Gain * kv.Key.K * K * (outdoor ? OutdoorK : 1f);
+            float g = lvl * kv.Key.Gain * kv.Key.K * K * (outdoor ? (NightGrade.Old ? 1.3f : OutdoorK) : 1f);
             kv.Value.Node.Visible = g > 0.01f;
             kv.Value.Mat.SetShaderParameter("gain", g);
             kv.Value.Mat.SetShaderParameter("lpos", kv.Value.Node.GlobalPosition);
@@ -129,7 +135,7 @@ void fragment() {
         var hero = outdoor ? null : CharacterView.All.Values.FirstOrDefault(c => c.IsPlayer && c.Placed);
         if (hero != null)
         {
-            st.Hero ??= NewPool(loc, "IndoorLight_hero", new Color(1.1f, 0.75f, 0.5f), new Vector3(1.0f, 0.5f, 0.12f), PlayerRadius);
+            st.Hero ??= NewPool(loc, "IndoorLight_hero", new Color(1.1f, 0.6f, 0.3f), new Vector3(1.0f, 0.5f, 0.12f), PlayerRadius);
             st.Hero.Node.GlobalPosition = hero.GlobalPosition + new Vector3(0f, 1.6f, 0f);
             st.Hero.Node.Visible = true;
             st.Hero.Mat.SetShaderParameter("gain", lvl * 0.26f * K);
