@@ -661,13 +661,14 @@ public partial class SeaView : Node3D
     HudShip MakeHudShip(ShipRt s, float? dist = null)
     {
         var sh = s.Chr.Find("Ship", false);
-        float baseHp = 1f; string type = "";
+        float baseHp = 1f, typeMaxCrew = 0f, typeSp = 0f; string type = "";
         if (sh != null && it.Globals.TryGetValue("ShipsTypes", out var st) && st.Arr != null)
         {
             int ti = (int)F(sh, "Type", -1);
-            if (ti >= 0 && ti < st.Arr.Length) { var tt = st.Arr[ti].Val.Attr; baseHp = Math.Max(1f, F(tt, "HP", 1f)); type = tt?.Get("name")?.Value ?? ""; }
+            if (ti >= 0 && ti < st.Arr.Length) { var tt = st.Arr[ti].Val.Attr; baseHp = Math.Max(1f, F(tt, "HP", 1f)); typeMaxCrew = F(tt, "MaxCrew", 0f); typeSp = F(tt, "SP", 0f); type = tt?.Get("name")?.Value ?? ""; }
         }
-        float baseSp = 100f, crewMax = Math.Max(1f, F(sh, "Crew.Max", F(sh, "Crew.Quantity", 1f)));
+        // the bars are fractions of the ship TYPE's full values (GetMaxCrewQuantity = ShipsTypes[type].MaxCrew, SP of the type); the crew bar used to be full whenever the ship had no Crew.Max attribute
+        float baseSp = typeSp > 0f ? typeSp : 100f, crewMax = Math.Max(1f, typeMaxCrew > 0f ? typeMaxCrew : F(sh, "Crew.Max", F(sh, "Crew.Quantity", 1f)));
         var r = new HudShip
         {
             Name = $"{sh?.Get("Name")?.Value ?? s.Chr.Get("id")?.Value}", Type = type, Own = s.IsPlayer,
