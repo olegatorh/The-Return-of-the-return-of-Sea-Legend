@@ -22,6 +22,24 @@ if ($Quiet) { $o = dotnet build "$root\game\SeaDogs.csproj" -nologo -v q 2>&1; i
 else { dotnet build "$root\game\SeaDogs.csproj" -nologo -v q }
 if ($LASTEXITCODE -ne 0) { $fail++ }
 
+# numeric check of a screenshot region (tools/png_rgb.py): $cond = 'sat >= 0.4; blue > red + 12; hue <= 45', variables r g b hue sat val (hue in degrees, sat / val 0..1)
+function Test-PngRegion([string]$name, [string]$region, [string]$cond) {
+    if ($env:SEADOGS_ONLY -and $name -notmatch $env:SEADOGS_ONLY) { return 0 }
+    $out = python "$root\tools\png_rgb.py" "$root\game\smoke_$name.png" ($region -split ' ')
+    if ($out -notmatch 'rgb (\d+) (\d+) (\d+)\s+hue (\d+) sat ([\d.]+) val ([\d.]+)') { Write-Host "[$name] png region: no result ($out)" -ForegroundColor Red; return 1 }
+    $v = @{ r = [double]$Matches[1]; g = [double]$Matches[2]; b = [double]$Matches[3]; hue = [double]$Matches[4]; sat = [double]::Parse($Matches[5], [Globalization.CultureInfo]::InvariantCulture); val = [double]::Parse($Matches[6], [Globalization.CultureInfo]::InvariantCulture) }
+    foreach ($c in ($cond -split ';')) {
+        if ($c.Trim() -notmatch '^(\w+)\s*(>=|<=|>|<)\s*([\w.]+)(?:\s*\+\s*([\d.]+))?$') { Write-Host "[$name] bad condition '$c'" -ForegroundColor Red; return 1 }
+        $key = { param($t) if ($t -eq 'red') { 'r' } elseif ($t -eq 'blue') { 'b' } elseif ($t -eq 'green') { 'g' } else { $t } }
+        $l = $v[(& $key $Matches[1])]; $rt = $Matches[3]; $r = if ($v.ContainsKey((& $key $rt))) { $v[(& $key $rt)] } else { [double]::Parse($rt, [Globalization.CultureInfo]::InvariantCulture) }
+        if ($Matches[4]) { $r += [double]::Parse($Matches[4], [Globalization.CultureInfo]::InvariantCulture) }
+        $ok = switch ($Matches[2]) { '>=' { $l -ge $r } '<=' { $l -le $r } '>' { $l -gt $r } '<' { $l -lt $r } }
+        if (-not $ok) { Write-Host "[$name] png region ${region}: '$($c.Trim())' failed ($out)" -ForegroundColor Red; return 1 }
+    }
+    Say "ok png region $region ($out)" 'Green'
+    return 0
+}
+
 function Invoke-Godot([string]$name, [string[]]$userArgs, [int]$timeoutSec, [string[]]$mustContain = @(), [string[]]$mustNotContain = @()) {
     if ($env:SEADOGS_ONLY -and $name -notmatch $env:SEADOGS_ONLY) { return 0 }   # run a subset: $env:SEADOGS_ONLY='q_eng4|q_pearl'
     $godot = "$root\godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe"
@@ -271,6 +289,24 @@ if ($Sea) {
         Remove-Item Env:SEADOGS_GRADELOG
         # lit windows and street lamp pools at night (NightGlow / IndoorLights outdoors): the windows of the night town are found and the lamps get light pools
         $fail += Invoke-Godot 'nightglow' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--at=2.0,0,-1.0,0.9@1200', '--shot-frame=2200') 300 @('[nightglow] QC_town: ')
+        # night colour (owner's defects 1, 2, 4): house walls away from the lamps are a deep cool blue, not grey-white (old build: rgb 28 28 35, sat 0.22); the wall under a
+        # street lamp is warm amber (hue 5-45, not white); the far view has no [errors]
+        $fail += Invoke-Godot 'nightwalls' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--at=-8,0,6,2.3@1200', '--camdist=16', '--shot-frame=1800') 300 @('[nightglow] QC_town: ')
+        $fail += Test-PngRegion 'nightwalls' '835 110 975 135' 'sat >= 0.4; blue > red + 12; val < 0.3'
+        $fail += Invoke-Godot 'nightpool' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--at=2.0,0,-1.0,0.9@1200', '--shot-frame=2200') 300 @('[indoorlights] QC_town')
+        $fail += Test-PngRegion 'nightpool' '400 150 560 250' 'hue >= 5; hue <= 45; sat >= 0.25; blue < red'
+        # the sun glow / lens flares are hidden by the hills (ray + depth test): evening, the sun behind the hill of QC_town -> glowAlpha 0 (the old build drew the orange star through the hill)
+        $env:SEADOGS_SUNLOG2 = '1'
+        $fail += Invoke-Godot 'sunhidden' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(19,45)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--at=2.0,0,-1.0,0.9@1200', '--shot-frame=1600') 300 @('[sun] visible False glowAlpha 0,00 flareAlpha 0,00')
+        Remove-Item Env:SEADOGS_SUNLOG2
+        # rainbow: the arc is drawn at the engine's colour scale and with a depth test (hidden behind the hills / palms); log line of the rain record with Rainbow.Enable
+        $env:SEADOGS_RAINBOWLOG = '1'
+        $fail += Invoke-Godot 'rainbow' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(11,30)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--at=2.0,0,-1.0,0.0@900', '--look@1000', '--shot-frame=1700') 300 @('[rainbow] on k 0,350')
+        Remove-Item Env:SEADOGS_RAINBOWLOG
+        # sky: the old sky of a weather cross-fade is a larger sphere behind the new one (two coincident domes z-fought: vertical stripes / sunburst rays); hold the fade at 50 %
+        $env:SEADOGS_SKYFADEHOLD = '0.5'
+        $fail += Invoke-Godot 'skyfade' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(20,30)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--at=2.0,0,-1.0,0.9@1200', '--look@1300', '--mousemove=0,-14@1400-1460', '--call=SetCurrentTime(23,30)@1500', '--shot-frame=2100') 300 @('[weather] sky fade')
+        Remove-Item Env:SEADOGS_SKYFADEHOLD
         # interiors at night: the candles / fireplace of the tavern light the room (IndoorLights: light volumes, Forward+)
         $il = @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_tavern,reload,reload1)@400', '--shot-frame=1800')
         $fail += Invoke-Godot 'indoorlights' $il 300 @('[indoorlights] QC_tavern: 3 light pools')
