@@ -24,8 +24,7 @@ uniform float wave_k[6];
 uniform float wave_w[6];
 uniform float wave_a[6];
 uniform vec2 wave_dir[6];
-float sea_h(vec2 p) { float h = 0.0; for (int i = 0; i < 6; i++) h += wave_a[i] * sin(wave_k[i] * dot(wave_dir[i], p) - wave_w[i]); return h; }
-";
+" + SeaWaves.GlslWarp;
 
     static void SetWaves(ShaderMaterial m)
     {

@@ -83,6 +83,12 @@ if ($Sea) {
         $b = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450',
                '--sail=+1@700', '--seapos=-600,-101,4.71@800', '--ctl=BI_MapEnter@1000', '--act@1250', '--shot-frame=2000')
         $fail += Invoke-Godot 'map' $b 300 @('[map] world map built', '[map] exit to sea at QuebradasCostillas')
+        # natural sea (docs/CHANGES_FROM_ORIGINAL.md 10.13): the wave field must not repeat (SEADOGS_WAVECORR: autocorrelation of the height field, 1.0 = lattice), calm and storm, plus a look at the foam / rain rings
+        $env:SEADOGS_WAVECORR = '1'; $env:SEADOGS_SEACAM = '40,0.75,1.2'
+        $wl = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450', '--sail=+1@700', '--seapos=-1500,-1500,0@800')
+        $fail += Invoke-Godot 'water_calm' ($wl + @('--weather=Alcove@900', '--shot-frame=1700')) 300 @('[wavecorr] waves=3 plain sines peak 1.00', 'verdict OK')
+        $fail += Invoke-Godot 'water_storm' ($wl + @('--weather=Black_Pearl_Fight@900', '--shot-frame=1700')) 300 @('verdict OK')
+        Remove-Item Env:SEADOGS_WAVECORR, Env:SEADOGS_SEACAM
         # ship models from the side (masts, yards, sails, ropes of the two-masted types): one screenshot per ship type
         $env:SEADOGS_SEACAM = '34,0.2,0.75'
         foreach ($st in 62, 18, 86, 98) {

@@ -53,21 +53,30 @@ uniform float wave_a[6];
 uniform vec2 wave_dir[6];
 varying vec3 wp;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+" + SeaWaves.GlslWarp + @"
 void vertex() {
     vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-    float h = 0.0;
-    for (int i = 0; i < 6; i++) h += wave_a[i] * sin(wave_k[i] * dot(wave_dir[i], w.xz) - wave_w[i]);
-    VERTEX.y += h + 0.05;
+    VERTEX.y += sea_h(w.xz) + 0.05;
     wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
+// one layer of rings: world-fixed cells of size cell (turned by ang), the ring of a cell has its own centre, speed, phase and the largest radius of 0.18..0.32 of the cell,
+// so the rings of the two layers (cells 1.3, 1.85 and 2.9 m, turned against each other: a single layer reads as a grid) come in different sizes and never line up on a grid
+float ring_layer(vec2 wxz, float cell, float ang, float seed, float dens) {
+    float c0 = cos(ang), s0 = sin(ang);
+    vec2 p = vec2(c0 * wxz.x - s0 * wxz.y, s0 * wxz.x + c0 * wxz.y) / cell;
+    vec2 id = floor(p); vec2 f = fract(p);
+    float h1 = hash(id + seed), h2 = hash(id + 13.7 + seed), h3 = hash(id + 5.1 + seed);
+    if (h1 > dens) return 0.0;
+    float ph = fract(t / (0.7 + h2 * 0.9) + h3);
+    float rmax = 0.18 + 0.14 * hash(id + 9.3 + seed);
+    vec2 c = vec2(rmax + (1.0 - 2.0 * rmax) * hash(id + 1.7 + seed), rmax + (1.0 - 2.0 * rmax) * hash(id + 3.9 + seed));
+    float w = 0.05 + 0.04 * h2;
+    float ring = smoothstep(w, 0.0, abs(length(f - c) - ph * rmax));
+    return ring * (1.0 - ph) * (1.0 - ph);
+}
 void fragment() {
-    vec2 p = wp.xz / 1.3; vec2 id = floor(p); vec2 f = fract(p);
-    float h1 = hash(id), h2 = hash(id + 13.7), h3 = hash(id + 5.1);
-    if (h1 > density) discard;
-    float ph = fract(t / (0.7 + h2 * 0.8) + h3);
-    vec2 c = vec2(0.25 + 0.5 * hash(id + 1.7), 0.25 + 0.5 * hash(id + 3.9));
-    float ring = smoothstep(0.08, 0.0, abs(length(f - c) - ph * 0.45));
-    float a = ring * (1.0 - ph) * (1.0 - ph) * 0.6 * (1.0 - smoothstep(16.0, 30.0, length(wp.xz - cam.xz)));
+    float r = max(ring_layer(wp.xz, 1.3, 0.0, 0.0, density * 0.5), max(ring_layer(wp.xz, 1.85, 0.5, 31.0, density * 0.4), ring_layer(wp.xz, 2.9, 1.1, 67.0, density * 0.3) * 0.85));
+    float a = r * 0.6 * (1.0 - smoothstep(16.0, 30.0, length(wp.xz - cam.xz)));
     if (a < 0.01) discard;
     ALBEDO = col; ALPHA = a;
 }";

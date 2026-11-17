@@ -60,14 +60,51 @@ uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nea
 varying vec3 wpos;
 varying float hh;
 
+// ---- natural look (docs/CHANGES_FROM_ORIGINAL.md 10.13): the sum of a few pure sines is a regular lattice ("chessboard"), so
+// the position is domain-warped by a slow large-scale field and every wave gets its own slowly varying amplitude. These three functions are
+// the twin of SeaWaves.Warp / Mask / Height (SeaWaves.cs, the ships ride that one): keep them in sync.
+vec2 sea_warp(vec2 p) {
+    return p + 14.0 * vec2(sin(0.0113 * p.x + 0.0071 * p.y + 1.3) + 0.55 * sin(0.0231 * p.y - 0.0173 * p.x + 4.0),
+                           sin(0.0097 * p.y - 0.0061 * p.x + 2.1) + 0.55 * sin(0.0197 * p.x + 0.0149 * p.y + 0.5))
+             + 4.5 * vec2(sin(0.047 * p.x - 0.031 * p.y + 0.7) + 0.6 * sin(0.067 * p.y + 0.039 * p.x + 3.3),
+                          sin(0.041 * p.y + 0.053 * p.x + 5.1) + 0.6 * sin(0.071 * p.x - 0.049 * p.y + 1.9));
+}
+// Jacobian of sea_warp: (dqx/dx, dqx/dz, dqz/dx, dqz/dz)
+vec4 sea_warp_j(vec2 p) {
+    float c1 = cos(0.0113 * p.x + 0.0071 * p.y + 1.3), c2 = cos(0.0231 * p.y - 0.0173 * p.x + 4.0);
+    float c3 = cos(0.0097 * p.y - 0.0061 * p.x + 2.1), c4 = cos(0.0197 * p.x + 0.0149 * p.y + 0.5);
+    float c5 = cos(0.047 * p.x - 0.031 * p.y + 0.7), c6 = cos(0.067 * p.y + 0.039 * p.x + 3.3);
+    float c7 = cos(0.041 * p.y + 0.053 * p.x + 5.1), c8 = cos(0.071 * p.x - 0.049 * p.y + 1.9);
+    return vec4(1.0 + 14.0 * (0.0113 * c1 - 0.55 * 0.0173 * c2) + 4.5 * (0.047 * c5 + 0.6 * 0.039 * c6),
+                14.0 * (0.0071 * c1 + 0.55 * 0.0231 * c2) + 4.5 * (-0.031 * c5 + 0.6 * 0.067 * c6),
+                14.0 * (-0.0061 * c3 + 0.55 * 0.0197 * c4) + 4.5 * (0.053 * c7 + 0.6 * 0.071 * c8),
+                1.0 + 14.0 * (0.0097 * c3 + 0.55 * 0.0149 * c4) + 4.5 * (0.041 * c7 - 0.6 * 0.049 * c8));
+}
+// per wave: x = amplitude factor (0.6..1), y = phase offset in rad (+-1.8), zw = gradient of the phase offset
+vec4 sea_mp(int i, vec2 p) {
+    float fi = float(i); vec2 gr = vec2(0.0061 * (1.0 + 0.37 * fi), -0.0053 * (1.0 + 0.23 * fi));
+    float a = dot(gr, p) + 1.9 * fi;
+    return vec4(0.8 + 0.2 * sin(a), 1.8 * sin(a + 1.0), gr * (1.8 * cos(a + 1.0)));
+}
+
+float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
 void vertex() {
     vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
     float h = 0.0; vec2 d = vec2(0.0);
+    vec2 q = sea_warp(w.xz);
     for (int i = 0; i < 6; i++) {
         if (wave_k[i] > 0.4) continue;                  // short chop: per pixel only, the mesh cannot carry it
-        float ph = wave_k[i] * dot(wave_dir[i], w.xz) - wave_w[i];
-        h += wave_a[i] * sin(ph);
-        d += wave_dir[i] * wave_a[i] * cos(ph);
+        vec4 mp = sea_mp(i, w.xz);
+        float ph = wave_k[i] * dot(wave_dir[i], q) - wave_w[i] + mp.y;
+        float am = wave_a[i] * mp.x;
+        h += am * sin(ph);
+        d += wave_dir[i] * am * cos(ph);
     }
     float fade = 1.0 - smoothstep(330.0, 480.0, length(w.xz - CAMERA_POSITION_WORLD.xz));
     h *= disp * fade; d *= disp * fade * chop;
@@ -93,6 +130,33 @@ float scene_depth_diff(vec2 uv, mat4 inv_proj, vec3 view_pos) {
     return -v.z - (-view_pos.z);
 }
 
+// foam alpha without the visible repetition of the 256 px tile: two reads at random offsets chosen per ~4-tile cell by a smooth noise, blended where the cell changes
+float foam_a(vec2 uv) {
+    float l = vnoise(uv * 0.28 + 4.7) * 6.0;
+    float fa = fract(l);
+    float ia = floor(l + 0.5), ib = floor(l);
+    float w = smoothstep(0.15, 0.85, min(fa, 1.0 - fa) * 2.0);
+    float a0 = texture(foam_tex, uv + sin(vec2(3.0, 7.0) * (ia + 1.0))).a;
+    float a1 = texture(foam_tex, uv + sin(vec2(3.0, 7.0) * (ib + 1.0))).a;
+    return mix(a0, a1, w);
+}
+// foam cover (0..1) at a world position: two foam-texture layers of different scale, direction and stretch (the second one in long streaks), blended by a large-scale
+// noise, the coordinates pushed by a mid-scale noise and the cut level moving with it - blobs of all sizes and shapes, no single repeating tile.
+float foam_pat(vec2 p, float dist) {
+    float nL = vnoise(rot(p, 0.6) * 0.012 + 3.1);
+    float nM = vnoise(rot(p, -0.4) * 0.045 + 7.7);
+    float nF = vnoise(rot(p, 2.2) * 0.021 + 5.3);
+    vec2 w = (vec2(nM, vnoise(rot(p, 1.1) * 0.05 + 1.3)) - 0.5) * 7.0;
+    vec2 pa = rot(p + w, 0.35) * 0.11 + vec2(t * 0.012, -t * 0.008);                       // middle blobs (~1 m)
+    vec2 pb = rot(p - w, -0.8) * vec2(0.032, 0.07) + vec2(-t * 0.007, t * 0.01);           // big streaky patches (3..6 m)
+    vec2 pc = rot(p + w.yx, 1.3) * 0.23 + vec2(t * 0.02, t * 0.013);                       // fine lace (0.5 m)
+    float a = foam_a(pa) * 0.6 + texture(foam_tex, pa * 2.37 + 0.4).a * 0.4;
+    float b = foam_a(pb) * 0.6 + texture(foam_tex, pb * 2.91 + 0.7).a * 0.4;
+    float c = texture(foam_tex, pc).a * 0.6 + texture(foam_tex, pc * 2.13 + 0.2).a * 0.4;
+    float f = mix(mix(a, c, smoothstep(0.35, 0.7, nF) * (1.0 - smoothstep(30.0, 100.0, dist))), b, max(smoothstep(0.3, 0.65, nL), smoothstep(70.0, 220.0, dist)));      // far away the big patches win: small blobs would all look alike in perspective
+    return smoothstep(0.54 + 0.16 * nM, 1.0, f);
+}
+
 void fragment() {
     if (far_hole.z > 0.0 && abs(wpos.x - far_hole.x) < far_hole.z && abs(wpos.z - far_hole.y) < far_hole.z) discard;
     vec3 toCam = CAMERA_POSITION_WORLD - wpos;
@@ -100,17 +164,31 @@ void fragment() {
     vec3 V = toCam / dist;
     vec2 s = vec2(0.0);
     float crestH = 0.0;
+    vec2 q = sea_warp(wpos.xz);
+    vec4 J = sea_warp_j(wpos.xz);
+    vec2 g = vec2(0.0), pg = vec2(0.0);
     for (int i = 0; i < 6; i++) {
-        float ph = wave_k[i] * dot(wave_dir[i], wpos.xz) - wave_w[i];
-        s += wave_a[i] * wave_k[i] * cos(ph) * wave_dir[i];
-        crestH += wave_a[i] * sin(ph);
+        vec4 mp = sea_mp(i, wpos.xz);
+        float ph = wave_k[i] * dot(wave_dir[i], q) - wave_w[i] + mp.y;
+        float am = wave_a[i] * mp.x;
+        float cs = am * cos(ph);
+        g += cs * wave_k[i] * wave_dir[i];
+        pg += cs * mp.zw;
+        crestH += am * sin(ph);
     }
+    s = vec2(J.x * g.x + J.z * g.y, J.y * g.x + J.w * g.y) + pg;       // gradient with respect to the world position (chain rule through the warp)
     vec2 b = vec2(0.0);
+    float b_ripple = 0.0;                 // strength of the two original ripple layers (the foam cap uses it)
     float near = 1.0 - smoothstep(60.0, 420.0, dist);
     if (has_bump) {
-        vec2 p1 = wpos.xz * bump_tile + vec2(t * bump_speed, t * bump_speed * 0.6);
-        vec2 p2 = rot(wpos.xz, bump_ang + 0.9) * bump_tile * 1.73 - vec2(t * bump_speed * 0.7, 0.0) + vec2(0.37, 0.11);
+        // the ripple maps are read on the warped position, one of them turned away from the world axes, plus a third big soft layer: no 20 m tile shows
+        vec2 p1 = rot(q, -0.31) * bump_tile + vec2(t * bump_speed, t * bump_speed * 0.6);
+        vec2 p2 = rot(q, bump_ang + 0.9) * bump_tile * 1.73 - vec2(t * bump_speed * 0.7, 0.0) + vec2(0.37, 0.11);
+        vec2 p3 = rot(q, 2.1) * bump_tile * 0.43 + vec2(-t * bump_speed * 0.3, t * bump_speed * 0.5) + vec2(0.71, 0.29);
+        int f3 = int(floor(bump_frame * 0.35)) % 31;
         b = bump_xy(p1, bump_frame) + bump_xy(p2, bump_frame + 11.0) * 0.8;
+        b_ripple = length(b) * 0.17 * bump_scale * mix(0.35, 1.0, near) * detail;
+        b += (texture(bump, vec3(p3, float(f3))).rg - vec2(0.5)) * 0.7;
         b *= 0.17 * bump_scale * mix(0.35, 1.0, near) * detail;
     }
     vec3 n = normalize(vec3(-s.x - b.x, 1.0, -s.y - b.y));
@@ -143,12 +221,15 @@ void fragment() {
 
     // body: deep water colour lit by the sun, with the grey ocean albedo texture as fine ripple shading
     float lit = clamp(0.5 + 0.5 * dot(n, normalize(sun_dir)), 0.0, 1.0);
-    float alb = texture(albedo_tex, wpos.xz * 0.07 + vec2(t * 0.01, t * 0.007)).r * 0.6 + texture(albedo_tex, wpos.xz * 0.19 - vec2(t * 0.012, 0.0)).r * 0.4;
+    float alb = texture(albedo_tex, rot(q, 0.4) * 0.07 + vec2(t * 0.01, t * 0.007)).r * 0.6 + texture(albedo_tex, rot(q, -0.9) * 0.19 - vec2(t * 0.012, 0.0)).r * 0.4;
     vec3 deep = water_color * (1.1 + 1.3 * lit) + vec3(0.004, 0.01, 0.012);
     float chn = clamp(0.5 + 0.5 * crestH / max(amp_total, 0.15), 0.0, 1.0);
     deep *= mix(0.78, 1.28, chn);
     deep += to_lin(shallow_color) * 0.10 * smoothstep(0.55, 1.0, chn) * (0.4 + 0.6 * lit);     // light through the thin crests
     deep *= mix(1.0, 0.7 + 0.3 * alb, near);
+    // slow large-scale colour drift across the surface (patches of ~60..170 m: a little greener / bluer, lighter / darker)
+    float cv = vnoise(rot(wpos.xz, 0.9) * 0.006 + 11.0) * 0.6 + vnoise(rot(wpos.xz, -0.3) * 0.017 + 2.0) * 0.4;
+    deep *= mix(vec3(0.93, 0.96, 0.94), vec3(1.07, 1.04, 1.07), cv);
     vec3 body = deep;
     float zd = 1000.0;
     float shore = 0.0;
@@ -177,8 +258,7 @@ void fragment() {
         float vdepth = wpos.y - (INV_VIEW_MATRIX * vec4(sv.xyz, 1.0)).y;
         float vend = shore_end * 0.8;
         if (rawd < 0.9999 && vdepth > -0.12 && vdepth < vend * 1.25) {
-            vec2 fp = wpos.xz * 0.12 + vec2(t * 0.02, -t * 0.015);
-            float ft = smoothstep(0.5, 1.0, texture(foam_tex, fp).a * 0.6 + texture(foam_tex, fp * 2.3 + 0.4).a * 0.4);
+            float ft = foam_pat(wpos.xz, dist);
             float ripple = 0.55 + 0.45 * sin(vdepth * 14.0 - t * 1.8 + ft * 3.0);       // lines of wash running along the shore
             float edge = 1.0 - smoothstep(shore_start * 0.35, vend, max(vdepth, 0.0) + (ft - 0.5) * 0.35);
             shore = edge * (0.55 + 0.45 * ft) * ripple * shore_gain * (1.0 - smoothstep(200.0, 440.0, dist));
@@ -198,9 +278,8 @@ void fragment() {
     float foam = 0.0;
     if (foam_gain > 0.001) {
         float ch = crestH / max(amp_total, 0.1);
-        float cap = smoothstep(0.38 - 0.2 * foam_gain, 0.95, ch + length(b) / detail * 0.5 + 0.1 * foam_gain);
-        vec2 fp = wpos.xz * 0.11 + vec2(t * 0.012, -t * 0.008);
-        float ft = smoothstep(0.5, 1.0, texture(foam_tex, fp).a * 0.6 + texture(foam_tex, fp * 2.7 + 0.3).a * 0.4);
+        float cap = smoothstep(0.38 - 0.2 * foam_gain, 0.95, ch + b_ripple / detail * 0.5 + 0.1 * foam_gain);
+        float ft = foam_pat(wpos.xz, dist) * mix(0.3, 1.0, smoothstep(0.25, 0.65, vnoise(rot(wpos.xz, 0.2) * 0.03 + 17.0)));     // some stretches of a crest carry little foam
         foam = clamp(cap * (0.06 + 1.0 * ft) * smoothstep(0.08, 0.35, foam_gain) * (0.35 + 0.65 * near), 0.0, 1.0);
     }
     float fa = clamp(max(foam, shore), 0.0, 1.0);
