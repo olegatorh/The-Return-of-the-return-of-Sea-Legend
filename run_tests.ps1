@@ -299,7 +299,15 @@ if ($Sea) {
         # the lantern house: warm amber wall under the lamps (hue 5-45, not white), the lit window glass glows like a lit room (bright amber)
         $fail += Invoke-Godot 'nightpool' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--at=2.0,0,-1.0,0.9@1200', '--camdist=4', '--shot-frame=2200') 300 @('[indoorlights] QC_town')
         $fail += Test-PngRegion 'nightpool' '440 130 600 170' 'hue >= 5; hue <= 45; sat >= 0.3; blue < red; val >= 0.2'
-        $fail += Test-PngRegion 'nightpool' '470 15 620 75' 'val >= 0.3; hue >= 20; hue <= 50; sat >= 0.4'
+        # the lit window: warm, visibly lattice-barred (contrast cv >= 0.12), but much dimmer than the lamp core (val < 0.7)
+        $fail += Test-PngRegion 'nightpool' '470 15 620 75' 'val >= 0.2; val <= 0.7; hue >= 18; hue <= 50; sat >= 0.4; cv >= 0.12'
+        # the gate / doors never glow (the old build lit the gap of the town gate): the dark gate of QC_town and the log audit of every glowing surface (only glass panes of window size)
+        $env:SEADOGS_GLOWLIST = '1'
+        $fail += Invoke-Godot 'nightgate' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--camdist=3', '--shot-frame=1500') 300 @('[glowlist] QC_town')
+        Remove-Item Env:SEADOGS_GLOWLIST
+        $fail += Test-PngRegion 'nightgate' '480 220 600 400' 'val <= 0.1'
+        $fail += Test-PngRegion 'nightgate' '700 230 790 400' 'val <= 0.1'
+        if (-not $env:SEADOGS_ONLY -or 'nightgate' -match $env:SEADOGS_ONLY) { python "$root\tools\glow_audit.py" "$root\game\smoke_nightgate.log"; if ($LASTEXITCODE -ne 0) { Write-Host '[nightgate] glow_audit failed: a door / gate glows' -ForegroundColor Red; $fail += 1 } }
         # no distance pop of the night lights: the hero walks ~60 m along the street at night, every frame logs the number / steady strength of the lit pools (windows, lamps, halos):
         # no frame-to-frame change of the number, strength change <= 0.35 (tools/pools_check.py)
         $env:SEADOGS_POOLLOG = '1'

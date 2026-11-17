@@ -120,13 +120,14 @@ public static class ModelFactory
 
     static readonly Vector3 ReliefSun = new Vector3(-0.45f, 0.75f, 0.35f).Normalized();
     const float DetailMetres = 7f;
+    static readonly float DirtSoft = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_DIRT"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var dsf) ? dsf : 0.4f;      // contrast of the second-texture dirt overlay (1 = full)
     static readonly bool NoDetail = System.Environment.GetEnvironmentVariable("SEADOGS_NODETAIL") != null;
     static readonly Dictionary<string, ImageTexture?> detailTex = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The land materials carry a grey detail map as second texture: multiplied over the base texture (normalised to a mean of 1) so that close ground stays sharp.</summary>
-    static ImageTexture? DetailTexture(string file, float soft = 0.3f)
+    static ImageTexture? DetailTexture(string file, float soft = 0.3f, bool grey = false)
     {
-        string ck = file + "|" + soft;
+        string ck = file + "|" + soft + "|" + grey;
         if (detailTex.TryGetValue(ck, out var t)) return t;
         ImageTexture? r = null;
         string? rel = GameAssets.FindTexture(file, null);
@@ -138,6 +139,7 @@ public static class ModelFactory
             img.Convert(Image.Format.Rgba8);
             var d = img.GetData(); long sum = 0; int cnt = d.Length / 4;
             for (int i = 0; i < d.Length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
+            if (grey) for (int i = 0; i < d.Length; i += 4) { byte gl = (byte)(0.299f * d[i] + 0.587f * d[i + 1] + 0.114f * d[i + 2]); d[i] = d[i + 1] = d[i + 2] = gl; }      // no colour of its own: the dirt only darkens
             float mean = Math.Max(1f, sum / (3f * cnt)), k = 255f / mean;
             for (int i = 0; i < d.Length; i += 4) for (int c = 0; c < 3; c++) d[i + c] = (byte)Math.Clamp(255f + (d[i + c] * k - 255f) * soft, 0f, 255f);      // normalised to a mean of 1, then softened: only the fine grain, no dark blotches
             var n = Image.CreateFromData(img.GetWidth(), img.GetHeight(), false, Image.Format.Rgba8, d);
@@ -186,7 +188,7 @@ public static class ModelFactory
                 mat.DetailEnabled = true; mat.DetailAlbedo = dt; mat.DetailBlendMode = BaseMaterial3D.BlendModeEnum.Mul; mat.DetailUVLayer = BaseMaterial3D.DetailUV.UV2;
             }
             else if (!NoDetail && lit && index >= 0 && index < g.Materials.Count && g.Materials[index].Textures[1] is { } t1o && !t1o.StartsWith("bump_land", StringComparison.OrdinalIgnoreCase)
-                && !file.Equals("shadow.tga", StringComparison.OrdinalIgnoreCase) && DetailTexture(t1o, 1f) is { } dt2)
+                && !file.Equals("shadow.tga", StringComparison.OrdinalIgnoreCase) && DetailTexture(t1o, DirtSoft, true) is { } dt2)
             {
                 // the second texture of the material (govno.tga = a dirt / stain atlas, vertex uv1), modulate2x in the engine: the walls get their stains and grain back
                 mat.DetailEnabled = true; mat.DetailAlbedo = dt2; mat.DetailBlendMode = BaseMaterial3D.BlendModeEnum.Mul; mat.DetailUVLayer = BaseMaterial3D.DetailUV.UV2;
