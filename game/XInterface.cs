@@ -425,7 +425,7 @@ public partial class XView : Control
                 "LRCHANGER" => new ScrollBarView(name, pos[0], pos[1], pos[2], pos[3], P("group") ?? "ICONS", P("lpicture") ?? "left arrow", P("rpicture") ?? "right arrow", "", (n, c) => Run(n, c, 0),
                     (n, btn) => it.FireEvent("IEvnt_MouseClick", new List<V> { V.Str(n), V.Int(btn) })),
                 "SCROLLER" => new ScrollerView(pos[0], pos[1], pos[2], pos[3], P("baseTexture") ?? "", P("rollerTexture") ?? "", Floats(P("scrollTexPos"), 4), Floats(P("rollTexPos"), 4), Floats(P("rollerHeight"), 1)[0],
-                    name, (n, p) => it.FireEvent("ScrollPosChange", new List<V> { V.Float(p), V.Str(n) }), d => it.FireEvent("ScrollTopChange", new List<V> { V.Int(d) })),
+                    name, (n, p) => it.FireEvent("ScrollPosChange", new List<V> { V.Float(p), V.Str(n) }), d => it.FireEvent("ScrollTopChange", new List<V> { V.Int(d) }), Floats(P("begEndTexSize"), 1)[0], Floats(P("begEndBaseSize"), 1)[0]),
                 "BUTTON" => MakeIconButton(name, P, pos),
                 "RECTANGLE" => MakeRectangle(P, pos),
                 "BOUNDER" => MakeBounder(P, pos),
