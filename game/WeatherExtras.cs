@@ -183,34 +183,63 @@ void fragment() {
     ShaderMaterial? lensMat;
     static readonly string LensShader = @"
 shader_type canvas_item;
-uniform sampler2D scr : hint_screen_texture, filter_linear, repeat_disable;
+uniform sampler2D scr : hint_screen_texture, filter_linear_mipmap, repeat_disable;
 uniform float t = 0.0;
 uniform float amount = 0.3;
 uniform float aspect = 1.78;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-vec3 layer(vec2 uv, float scale, float seed) {
+// One layer of water drops on glass. Every grid cell may hold one drop: it grows, sits still, then slides down leaving a thin wet trail and shrinks.
+// Returns xy = the lens normal (unit disc), z = drop mask, w = trail mask. A drop is a small lens: it turns the image upside down, darkens at the rim and catches a highlight.
+vec4 layer(vec2 uv, float scale, float seed, float speed, float prob, float slideMax) {
     vec2 p = vec2(uv.x * aspect, uv.y) * scale;
-    vec2 id = floor(p); vec2 f = fract(p) - 0.5;
-    float r1 = hash(id + seed), r2 = hash(id + seed + 3.7), r3 = hash(id + seed + 9.1);
-    if (r1 > amount) return vec3(0.0);
-    float life = fract(t * (0.05 + 0.05 * r2) + r3);
-    float grow = smoothstep(0.0, 0.2, life);
-    float slide = pow(smoothstep(0.35, 1.0, life), 1.5) * 0.5;
-    vec2 c = vec2((r2 - 0.5) * 0.4, 0.22 - slide);
-    vec2 d = f - c;
-    d.y *= 1.0 - 0.35 * smoothstep(0.35, 1.0, life);
-    float rad = (0.09 + 0.07 * r3) * grow * (1.0 - smoothstep(0.88, 1.0, life));
-    float m = smoothstep(rad, rad * 0.55, length(d));
-    return vec3(d / max(rad, 0.001) * m, m);
+    vec2 id = floor(p); vec2 f = fract(p);
+    float r1 = hash(id + seed), r2 = hash(id + seed + 3.7), r3 = hash(id + seed + 9.1), r4 = hash(id + seed + 5.3);
+    if (r1 > prob) return vec4(0.0);
+    float life = fract(t * speed * (0.55 + 0.9 * r2) + r3);
+    float slideT = smoothstep(0.38, 0.98, life);
+    slideT = slideT * slideT * (3.0 - 2.0 * slideT);
+    bool slider = r4 > 0.45;
+    float y0 = 0.80;
+    float y = y0 - (slider ? slideT * slideMax : 0.0);
+    float x = 0.5 + (r2 - 0.5) * 0.46 + (slider ? sin(slideT * 7.0 + r3 * 6.28) * 0.025 * slideT : 0.0);
+    float rad = (0.085 + 0.07 * r3) * smoothstep(0.0, 0.14, life) * (1.0 - smoothstep(0.90, 1.0, life));
+    rad *= 1.0 - (slider ? 0.28 * slideT : 0.0);
+    vec2 d = f - vec2(x, y);
+    d.y *= slider ? 1.0 - 0.30 * slideT : 1.0;
+    float dist = length(d) / max(rad, 0.001);
+    float body = smoothstep(1.0, 0.82, dist);
+    float w = rad * 0.34;
+    float inTrail = slider ? smoothstep(y, y + rad * 0.5, f.y) * (1.0 - smoothstep(y0 - 0.02, y0 + 0.02, f.y)) : 0.0;
+    float trail = inTrail * smoothstep(w, w * 0.25, abs(f.x - x)) * slideT * (1.0 - smoothstep(0.85, 1.0, life));
+    return vec4(d / max(rad, 0.001) * body, body, trail);
+}
+vec3 shade(vec3 col, vec2 uv, vec4 L, float refr) {
+    if (L.z <= 0.001) return col;
+    vec2 n = L.xy;
+    float dist = length(n);
+    vec3 sharp = textureLod(scr, uv - n * refr, 0.0).rgb;          // inverted, magnified image seen through the drop
+    float rim = smoothstep(0.55, 1.0, dist);
+    sharp *= mix(1.04, 0.62, rim);                                  // dark rim, slightly brighter centre
+    sharp += vec3(0.05) * (1.0 - dist);                             // light gathered by the lens
+    float spec = smoothstep(0.42, 0.0, length(n - vec2(-0.38, -0.40)));
+    sharp += vec3(0.85, 0.9, 1.0) * spec * 0.55;                    // sky highlight (up-left)
+    sharp += vec3(0.06, 0.07, 0.08) * smoothstep(0.55, 0.0, length(n - vec2(0.30, 0.45)));   // soft bounce (down-right)
+    return mix(col, sharp, clamp(L.z, 0.0, 1.0));
 }
 void fragment() {
     vec2 uv = SCREEN_UV;
-    vec3 a = layer(uv, 6.0, 0.0), b = layer(uv, 11.0, 11.0);
-    vec2 off = -(a.xy * a.z + b.xy * b.z) * 0.05;
-    float m = max(a.z, b.z);
-    vec3 c = texture(scr, uv + off).rgb;
-    c += m * 0.05;
-    COLOR = vec4(c, 1.0);
+    vec3 col = texture(scr, uv).rgb;
+    vec4 a = layer(uv, 6.5, 0.0, 0.040, amount * 0.9, 0.46);        // large sliding drops with trails
+    vec4 b = layer(uv, 12.0, 11.0, 0.028, amount * 1.1, 0.30);      // medium drops
+    vec4 c = layer(uv, 26.0, 23.0, 0.020, amount * 1.6, 0.0);       // small beads that stay
+    // trails: a thin streak of water, the image behind it is a little blurred and dimmer
+    float tr = max(a.w, b.w);
+    vec3 blurred = textureLod(scr, uv, 2.5).rgb;
+    col = mix(col, blurred * 0.93, tr * 0.7);
+    col = shade(col, uv, c, 0.030);
+    col = shade(col, uv, b, 0.050);
+    col = shade(col, uv, a, 0.070);
+    COLOR = vec4(col, 1.0);
 }";
 
     void LensSync(float amount)
