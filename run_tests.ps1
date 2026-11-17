@@ -27,7 +27,10 @@ function Test-PngRegion([string]$name, [string]$region, [string]$cond) {
     if ($env:SEADOGS_ONLY -and $name -notmatch $env:SEADOGS_ONLY) { return 0 }
     $out = python "$root\tools\png_rgb.py" "$root\game\smoke_$name.png" ($region -split ' ')
     if ($out -notmatch 'rgb (\d+) (\d+) (\d+)\s+hue (\d+) sat ([\d.]+) val ([\d.]+)') { Write-Host "[$name] png region: no result ($out)" -ForegroundColor Red; return 1 }
-    $v = @{ r = [double]$Matches[1]; g = [double]$Matches[2]; b = [double]$Matches[3]; hue = [double]$Matches[4]; sat = [double]::Parse($Matches[5], [Globalization.CultureInfo]::InvariantCulture); val = [double]::Parse($Matches[6], [Globalization.CultureInfo]::InvariantCulture) }
+    $fo = python "$root\tools\png_facet.py" "$root\game\smoke_$name.png" ($region -split ' ')
+    $cvv = if ($fo -match 'cv ([\d.]+)') { [double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) } else { 0 }
+    $m0 = [regex]::Match($out, 'rgb (\d+) (\d+) (\d+)\s+hue (\d+) sat ([\d.]+) val ([\d.]+)'); $Matches = @{ 1 = $m0.Groups[1].Value; 2 = $m0.Groups[2].Value; 3 = $m0.Groups[3].Value; 4 = $m0.Groups[4].Value; 5 = $m0.Groups[5].Value; 6 = $m0.Groups[6].Value }
+    $v = @{ cv = $cvv; r = [double]$Matches[1]; g = [double]$Matches[2]; b = [double]$Matches[3]; hue = [double]$Matches[4]; sat = [double]::Parse($Matches[5], [Globalization.CultureInfo]::InvariantCulture); val = [double]::Parse($Matches[6], [Globalization.CultureInfo]::InvariantCulture) }
     foreach ($c in ($cond -split ';')) {
         if ($c.Trim() -notmatch '^(\w+)\s*(>=|<=|>|<)\s*([\w.]+)(?:\s*\+\s*([\d.]+))?$') { Write-Host "[$name] bad condition '$c'" -ForegroundColor Red; return 1 }
         $key = { param($t) if ($t -eq 'red') { 'r' } elseif ($t -eq 'blue') { 'b' } elseif ($t -eq 'green') { 'g' } else { $t } }
@@ -289,12 +292,20 @@ if ($Sea) {
         Remove-Item Env:SEADOGS_GRADELOG
         # lit windows and street lamp pools at night (NightGlow / IndoorLights outdoors): the windows of the night town are found and the lamps get light pools
         $fail += Invoke-Godot 'nightglow' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--at=2.0,0,-1.0,0.9@1200', '--shot-frame=2200') 300 @('[nightglow] QC_town: ')
-        # night colour (owner's defects 1, 2, 4): house walls away from the lamps are a deep cool blue, not grey-white (old build: rgb 28 28 35, sat 0.22); the wall under a
-        # street lamp is warm amber (hue 5-45, not white); the far view has no [errors]
-        $fail += Invoke-Godot 'nightwalls' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--at=-8,0,6,2.3@1200', '--camdist=16', '--shot-frame=1800') 300 @('[nightglow] QC_town: ')
-        $fail += Test-PngRegion 'nightwalls' '835 110 975 135' 'sat >= 0.4; blue > red + 12; val < 0.3'
-        $fail += Invoke-Godot 'nightpool' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--at=2.0,0,-1.0,0.9@1200', '--shot-frame=2200') 300 @('[indoorlights] QC_town')
-        $fail += Test-PngRegion 'nightpool' '400 150 560 250' 'hue >= 5; hue <= 45; sat >= 0.25; blue < red'
+        # night look = the original's (owner's references 70 / 71): walls dark, neutral-warm, with their texture contrast (no grey-lilac wash), the light only from the lamps / windows:
+        # a house wall of QC_town at 23:00 (arcade house, rgb 36 28 25 in this build; the owner's lilac wall was 38 31 41, hue 284): dark, not blue / lilac, texture contrast cv >= 0.15
+        $fail += Invoke-Godot 'nightdark' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--at=-12,0,2,4.4@1200', '--camdist=4', '--shot-frame=2200') 300 @('[nightglow] QC_town: ')
+        $fail += Test-PngRegion 'nightdark' '730 100 1000 230' 'val <= 0.22; blue <= red + 8; hue <= 60; cv >= 0.15'
+        # the lantern house: warm amber wall under the lamps (hue 5-45, not white), the lit window glass glows like a lit room (bright amber)
+        $fail += Invoke-Godot 'nightpool' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--at=2.0,0,-1.0,0.9@1200', '--camdist=4', '--shot-frame=2200') 300 @('[indoorlights] QC_town')
+        $fail += Test-PngRegion 'nightpool' '440 130 600 170' 'hue >= 5; hue <= 45; sat >= 0.3; blue < red; val >= 0.2'
+        $fail += Test-PngRegion 'nightpool' '470 15 620 75' 'val >= 0.3; hue >= 20; hue <= 50; sat >= 0.4'
+        # no distance pop of the night lights: the hero walks ~60 m along the street at night, every frame logs the number / steady strength of the lit pools (windows, lamps, halos):
+        # no frame-to-frame change of the number, strength change <= 0.35 (tools/pools_check.py)
+        $env:SEADOGS_POOLLOG = '1'
+        $fail += Invoke-Godot 'poolwalk' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--at=-14,0,-14,0.8@1100', '--move=0,1@1400-2600', '--shot-frame=2700') 300 @('[pools] ')
+        Remove-Item Env:SEADOGS_POOLLOG
+        if (-not $env:SEADOGS_ONLY -or 'poolwalk' -match $env:SEADOGS_ONLY) { python "$root\tools\pools_check.py" "$root\game\smoke_poolwalk.log" 0 0.35 15; if ($LASTEXITCODE -ne 0) { Write-Host '[poolwalk] pools_check failed' -ForegroundColor Red; $fail += 1 } }
         # the sun glow / lens flares are hidden by the hills (ray + depth test): evening, the sun behind the hill of QC_town -> glowAlpha 0 (the old build drew the orange star through the hill)
         $env:SEADOGS_SUNLOG2 = '1'
         $fail += Invoke-Godot 'sunhidden' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(19,45)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--at=2.0,0,-1.0,0.9@1200', '--shot-frame=1600') 300 @('[sun] visible False glowAlpha 0,00 flareAlpha 0,00')
