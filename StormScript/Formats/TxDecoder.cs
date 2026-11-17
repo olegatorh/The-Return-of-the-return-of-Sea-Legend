@@ -43,6 +43,7 @@ public static class TxDecoder
         int bs = kind == 1 ? 8 : 16, bw = (w + 3) / 4, bh = (h + 3) / 4, pos = 0;
         Span<byte> col = stackalloc byte[16];
         Span<byte> al = stackalloc byte[16];
+        Span<int> tab = stackalloc int[8];            // outside the loop: a stackalloc inside it is only freed when the method returns (32 bytes per block overflowed the stack on 2048x2048 DXT5)
         for (int by = 0; by < bh; by++)
             for (int bx = 0; bx < bw; bx++)
             {
@@ -74,7 +75,6 @@ public static class TxDecoder
                 else if (kind == 5)
                 {
                     int a0 = blk[0], a1 = blk[1];
-                    Span<int> tab = stackalloc int[8];
                     tab[0] = a0; tab[1] = a1;
                     if (a0 > a1) for (int i = 1; i < 7; i++) tab[i + 1] = ((7 - i) * a0 + i * a1) / 7;
                     else { for (int i = 1; i < 5; i++) tab[i + 1] = ((5 - i) * a0 + i * a1) / 5; tab[6] = 0; tab[7] = 255; }
