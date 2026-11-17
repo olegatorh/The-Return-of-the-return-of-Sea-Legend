@@ -313,6 +313,25 @@ public partial class SeaView
         return false;
     }
 
+    /// <summary>The sail whose edge passes within 1 m of a rope end (nearest wins), or null.</summary>
+    static SailRt? SailAtEnd(ShipModel sm, RiggingFx.End e)
+    {
+        var wp = RiggingFx.ToRoot(e.Node, sm.Root) * e.Local;
+        SailRt? best = null; float bd = 1.0f;
+        foreach (var sl in sm.Sails)
+        {
+            if (sl.Gone || sl.Host == null || sl.C == null) continue;
+            var xf = RiggingFx.ToRoot(sl.Host, sm.Root);
+            int n = sl.Tri ? 3 : 4;
+            for (int k = 0; k < n; k++)
+            {
+                Vector3 a = xf * sl.C[k], b = xf * sl.C[(k + 1) % n];
+                for (int j = 0; j < 5; j++) { float d = wp.DistanceSquaredTo(a.Lerp(b, j / 5f)); if (d < bd) { bd = d; best = sl; } }
+            }
+        }
+        return best;
+    }
+
     static readonly bool NoRopeFilter = System.Environment.GetEnvironmentVariable("SEADOGS_NOROPEFILTER") != null;
 
     /// <summary>
@@ -330,7 +349,13 @@ public partial class SeaView
         {
             if (r.U != null) return false;                                    // shrouds hang on the hull and the mast by their own geometry
             bool a = Supported(sm, r.A, cache, sailPts, 0.6f, out float da), b = Supported(sm, r.B, cache, sailPts, 0.6f, out float db);
-            if (a && b) return false;
+            if (a && b)
+            {
+                // an end that rests on the cloth only (no spar of its own node within reach) is tied to that sail: it goes with the sail when the sail is furled or lost
+                if (da > 0.6f && SailAtEnd(sm, r.A) is { } sa) sm.SheetOf[r] = sa;
+                else if (db > 0.6f && SailAtEnd(sm, r.B) is { } sb) sm.SheetOf[r] = sb;
+                return false;
+            }
             if (log) GD.Print($"[ropediag] {sm.Root.Name}: unsupported rope dropped: {(a ? "" : $"end A on {r.A.Node.Name} ({da:0.0} m from visible geometry) ")}{(b ? "" : $"end B on {r.B.Node.Name} ({db:0.0} m from visible geometry)")}");
             return true;
         });
