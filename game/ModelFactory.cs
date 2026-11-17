@@ -22,6 +22,7 @@ public static class ModelFactory
             var o = g.Objects[oi];
             var m = g.ExtractObject(o);
             if (m == null) continue;
+            if (System.Environment.GetEnvironmentVariable("SEADOGS_MATLOG") != null) Godot.GD.Print($"[obj] {name}/{o.Name} vbType {g.Buffers[o.VertexBuff].Type} mat {o.Material} tex {g.Materials[o.Material].Textures[0]} t1 {g.Materials[o.Material].Textures[1]}");
             int n = m.Pos.Length / 3;
             var verts = new Vector3[n];
             var norms = new Vector3[n];
@@ -43,6 +44,10 @@ public static class ModelFactory
                 // projected along the dominant axis of the normal, so that walls and cliffs do not get stretched streaks (a top-down projection smears on vertical faces)
                 var nn = norms[i]; float ax = Math.Abs(nn.X), ay = Math.Abs(nn.Y), az = Math.Abs(nn.Z);
                 uv2[i] = (ay >= ax && ay >= az ? new Vector2(verts[i].X, verts[i].Z) : ax >= az ? new Vector2(verts[i].Z, verts[i].Y) : new Vector2(verts[i].X, verts[i].Y)) / DetailMetres;
+            }
+            if (m.Uv2 != null && !NoDetail && o.Material >= 0 && o.Material < g.Materials.Count && g.Materials[o.Material].Textures[1] is { } t1n && !t1n.StartsWith("bump_land", StringComparison.OrdinalIgnoreCase))
+            {
+                for (int i = 0; i < n; i++) uv2[i] = new Vector2(m.Uv2[i * 2], m.Uv2[i * 2 + 1]);       // the model's own second UV set: the dirt / stain overlay (govno.tga) of the houses
             }
             arrays[(int)Mesh.ArrayType.TexUV2] = uv2;
             arrays[(int)Mesh.ArrayType.Index] = m.Index;
@@ -119,9 +124,10 @@ public static class ModelFactory
     static readonly Dictionary<string, ImageTexture?> detailTex = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The land materials carry a grey detail map as second texture: multiplied over the base texture (normalised to a mean of 1) so that close ground stays sharp.</summary>
-    static ImageTexture? DetailTexture(string file)
+    static ImageTexture? DetailTexture(string file, float soft = 0.3f)
     {
-        if (detailTex.TryGetValue(file, out var t)) return t;
+        string ck = file + "|" + soft;
+        if (detailTex.TryGetValue(ck, out var t)) return t;
         ImageTexture? r = null;
         string? rel = GameAssets.FindTexture(file, null);
         if (rel != null && GameAssets.Texture(rel) is { } src && src.GetImage() is { } img)
@@ -133,12 +139,12 @@ public static class ModelFactory
             var d = img.GetData(); long sum = 0; int cnt = d.Length / 4;
             for (int i = 0; i < d.Length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
             float mean = Math.Max(1f, sum / (3f * cnt)), k = 255f / mean;
-            for (int i = 0; i < d.Length; i += 4) for (int c = 0; c < 3; c++) d[i + c] = (byte)Math.Clamp(255f + (d[i + c] * k - 255f) * 0.3f, 0f, 255f);      // normalised to a mean of 1, then softened: only the fine grain, no dark blotches
+            for (int i = 0; i < d.Length; i += 4) for (int c = 0; c < 3; c++) d[i + c] = (byte)Math.Clamp(255f + (d[i + c] * k - 255f) * soft, 0f, 255f);      // normalised to a mean of 1, then softened: only the fine grain, no dark blotches
             var n = Image.CreateFromData(img.GetWidth(), img.GetHeight(), false, Image.Format.Rgba8, d);
             n.GenerateMipmaps();
             r = ImageTexture.CreateFromImage(n);
         }
-        detailTex[file] = r;
+        detailTex[ck] = r;
         return r;
     }
 
@@ -178,6 +184,12 @@ public static class ModelFactory
                 && !(file.Equals("shadow.tga", StringComparison.OrdinalIgnoreCase)) && DetailTexture(dn) is { } dt)
             {
                 mat.DetailEnabled = true; mat.DetailAlbedo = dt; mat.DetailBlendMode = BaseMaterial3D.BlendModeEnum.Mul; mat.DetailUVLayer = BaseMaterial3D.DetailUV.UV2;
+            }
+            else if (!NoDetail && lit && index >= 0 && index < g.Materials.Count && g.Materials[index].Textures[1] is { } t1o && !t1o.StartsWith("bump_land", StringComparison.OrdinalIgnoreCase)
+                && !file.Equals("shadow.tga", StringComparison.OrdinalIgnoreCase) && DetailTexture(t1o, 1f) is { } dt2)
+            {
+                // the second texture of the material (govno.tga = a dirt / stain atlas, vertex uv1), modulate2x in the engine: the walls get their stains and grain back
+                mat.DetailEnabled = true; mat.DetailAlbedo = dt2; mat.DetailBlendMode = BaseMaterial3D.BlendModeEnum.Mul; mat.DetailUVLayer = BaseMaterial3D.DetailUV.UV2;
             }
         }
         return mat;

@@ -216,7 +216,14 @@ public partial class LocationView : Node3D
             {
                 var b = File.ReadAllBytes(colFile);
                 cols = new Color[b.Length / 4];
-                for (int i = 0; i < cols.Length; i++) cols[i] = new Color(b[i * 4 + 2] / 255f, b[i * 4 + 1] / 255f, b[i * 4] / 255f);
+                // outdoors in the evening / at night the baked light loses its hue (the pink-lilac of the evening sets mixed with the warm lamps into a grey-lilac look): the colour of the night comes from NightGrade alone
+                float dsat = Indoor || NightGrade.Off || !lightPath.StartsWith("evening", StringComparison.OrdinalIgnoreCase) ? 0f : NightGrade.NightAmount(LocationLamps.Hour(it)) * 0.7f;      // only the pink evening sets: the night1 set keeps its own (neutral, warm round the lamps) baked light
+                for (int i = 0; i < cols.Length; i++)
+                {
+                    var c0 = new Color(b[i * 4 + 2] / 255f, b[i * 4 + 1] / 255f, b[i * 4] / 255f);
+                    if (dsat > 0f) { float lm = 0.299f * c0.R + 0.587f * c0.G + 0.114f * c0.B; c0 = c0.Lerp(new Color(lm, lm, lm), dsat); }
+                    cols[i] = c0;
+                }
             }
         }
         GD.Print($"[location] model {name}: {g.Objects.Count} objects, {g.Labels.Count} labels, {g.TotalVertices} vertices, light={(cols != null)}");

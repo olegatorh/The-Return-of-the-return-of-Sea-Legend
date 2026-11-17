@@ -140,6 +140,8 @@ public sealed class GmFile
         /// <summary>Skinned vertices (type 4): two bone indices and weights per vertex; null for static geometry.</summary>
         public int[]? Bones;
         public float[]? Weights;
+        /// <summary>Second texture coordinates (vertex type 1: pos, norm, color, uv0, uv1): the dirt / detail overlay of the second material texture; null when the vertex has none.</summary>
+        public float[]? Uv2;
     }
 
     public MeshData? ExtractObject(Obj o)
@@ -154,6 +156,7 @@ public sealed class GmFile
         var uv = new float[n * 2];
         int[]? bones = vb.Type == 4 ? new int[n * 2] : null;
         float[]? weights = vb.Type == 4 ? new float[n * 2] : null;
+        float[]? uv2 = vb.Type == 1 ? new float[n * 2] : null;
         var data = vb.Data;
         for (int i = 0; i < n; i++)
         {
@@ -174,6 +177,7 @@ public sealed class GmFile
                 pos[i * 3] = F(0); pos[i * 3 + 1] = F(4); pos[i * 3 + 2] = F(8);
                 nrm[i * 3] = F(12); nrm[i * 3 + 1] = F(16); nrm[i * 3 + 2] = F(20);
                 uv[i * 2] = F(28); uv[i * 2 + 1] = F(32);
+                if (uv2 != null) { uv2[i * 2] = F(36); uv2[i * 2 + 1] = F(40); }
             }
         }
         var idx = new int[o.NTriangles * 3];
@@ -182,6 +186,6 @@ public sealed class GmFile
             int v = Triangles[o.STriangle * 3 + i];
             idx[i] = v >= n ? 0 : v;
         }
-        return new MeshData(pos, nrm, uv, idx, vb.FirstVertex + lo) { Bones = bones, Weights = weights };
+        return new MeshData(pos, nrm, uv, idx, vb.FirstVertex + lo) { Bones = bones, Weights = weights, Uv2 = uv2 };
     }
 }

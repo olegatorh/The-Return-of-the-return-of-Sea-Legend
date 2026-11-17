@@ -13,12 +13,12 @@ public static class NightGrade
 {
     public static readonly bool Off = System.Environment.GetEnvironmentVariable("SEADOGS_NODARKNIGHT") != null;
 
-    static readonly float NightMin = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_NIGHTMIN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var nm) ? nm : 0.52f;       // outdoor night multiplier (0.42 was too dark: nothing readable; 0.72 gives about 3/4 of the baked night brightness)
+    static readonly float NightMin = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_NIGHTMIN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var nm) ? nm : 0.36f;       // outdoor night multiplier (0.42 was too dark: nothing readable; 0.72 gives about 3/4 of the baked night brightness)
     // (hour, outdoor multiplier) - linear light
     static readonly (float h, float f)[] Curve = BuildCurve();
     static (float h, float f)[] BuildCurve() => new (float, float)[]
     {
-        (0f, NightMin), (4.5f, NightMin), (6.0f, 0.82f), (7.5f, 1f), (17f, 1f), (18.5f, 0.9f), (20f, 0.8f), (21.5f, 0.74f), (24f, NightMin),
+        (0f, NightMin), (4.5f, NightMin), (5.8f, 0.62f), (6.8f, 0.86f), (7.5f, 1f), (17f, 1f), (18.3f, 0.86f), (19.4f, 0.64f), (20.4f, 0.46f), (21.4f, NightMin), (24f, NightMin),
     };
 
     public static float Outdoor(float hour)
@@ -44,12 +44,14 @@ public static class NightGrade
     static readonly float MoonK = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_MOON"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mk) ? mk : 1f;
     /// <summary>Moonlight fill added to the world materials as a textured emission (baked night vertex light is almost black in a jungle): the shapes of ground and walls stay readable.</summary>
     public static Color Fill = Colors.Black;
-    static readonly float FillK = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_MOONFILL"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fk) ? fk : 0.75f;
-    static readonly Color Moon = new(1f - 0.2f * MoonK, 1f - 0.07f * MoonK, 1f + 0.22f * MoonK);
+    static readonly float FillK = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_MOONFILL"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fk) ? fk : 1f;
+    static readonly Color Moon = new(1f - 0.04f * MoonK, 1f, 1f + 0.05f * MoonK);
 
     static float easedLinear = 1f, easedW;
     /// <summary>0 by day .. 1 in the deep night (eased like the grade): the sun shadow light turns into a faint blue moon with it.</summary>
     public static float W => easedW;
+    /// <summary>The game hour of the last <see cref="Update"/> (a location being built reads it to desaturate its baked evening light).</summary>
+    public static float HourNow = 12f;
     /// <summary>SEADOGS_OLDNIGHT=1: the lighting of the first night builds (white moon light, strong white-ish pools): only to measure before / after.</summary>
     public static readonly bool Old = System.Environment.GetEnvironmentVariable("SEADOGS_OLDNIGHT") != null;
     static readonly bool Log = System.Environment.GetEnvironmentVariable("SEADOGS_GRADELOG") != null;
@@ -59,12 +61,13 @@ public static class NightGrade
     /// (<paramref name="snap"/>) takes the value at once (the fader hides the load).</summary>
     public static void Update(float hour, bool indoor, float dt, bool snap)
     {
+        HourNow = hour;
         float tgt = Off ? 1f : indoor ? Indoor(hour) : Outdoor(hour);
         float tw = Off ? 0f : NightAmount(hour) * (indoor ? 0.5f : 1f);
         if (snap) { easedLinear = tgt; easedW = tw; }
         else { float k = 1f - MathF.Exp(-dt / 1.4f); easedLinear += (tgt - easedLinear) * k; easedW += (tw - easedW) * k; }
         Linear = easedLinear;
-        Fill = indoor || Off ? Colors.Black : Old ? new Color(0.105f * easedW * 0.75f, 0.14f * easedW * 0.75f, 0.217f * easedW * 0.75f) : new Color(0.045f * easedW * FillK, 0.085f * easedW * FillK, 0.24f * easedW * FillK);
+        Fill = indoor || Off ? Colors.Black : Old ? new Color(0.105f * easedW * 0.75f, 0.14f * easedW * 0.75f, 0.217f * easedW * 0.75f) : new Color(0.006f * easedW * FillK, 0.012f * easedW * FillK, 0.034f * easedW * FillK);
         AlbedoFactor = ModelFactory.ForwardPlus ? MathF.Pow(Linear, 1f / 2.2f) : Linear;
         AlbedoTint = new Color(AlbedoFactor * Mathf.Lerp(1f, Moon.R, easedW), AlbedoFactor * Mathf.Lerp(1f, Moon.G, easedW), AlbedoFactor * Mathf.Lerp(1f, Moon.B, easedW));
         RenderingServer.GlobalShaderParameterSet("night_dark", MathF.Pow(Linear, 0.8f));

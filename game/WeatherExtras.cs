@@ -48,7 +48,7 @@ public partial class WeatherFx
             {
                 int cnt = mesh.GetSurfaceCount();
                 for (int s = 0; s < cnt; s++)
-                    if (mi.GetActiveMaterial(s) is StandardMaterial3D { VertexColorUseAsAlbedo: true } m && !m.HasMeta("window") && tintSet.Add(m)) { tintMats.Add(m); m.AlbedoColor = LastTint; ApplyFill(m); }
+                    if (mi.GetActiveMaterial(s) is StandardMaterial3D { VertexColorUseAsAlbedo: true } m && tintSet.Add(m)) { tintMats.Add(m); m.AlbedoColor = LastTint; ApplyFill(m); }
             }
             foreach (var c in n.GetChildren()) stack.Push(c);
         }
@@ -94,7 +94,10 @@ public partial class WeatherFx
         if (tintScan <= 0f) { tintScan = 3f; tintMats.RemoveAll(m => !GodotObject.IsInstanceValid(m)); tintSet.RemoveWhere(m => !GodotObject.IsInstanceValid(m)); GatherTint(); }
         tintCur = tintCur.Lerp(tintTarget, 1f - MathF.Exp(-dt / 2.5f));
         var nt = NightGrade.AlbedoTint;
-        var eff = new Color(tintCur.R * nt.R, tintCur.G * nt.G, tintCur.B * nt.B, tintCur.A);
+        // at night the weather record's own colour drift (pink evening -> blue night) is dropped: only the brightness of the ratio stays, the hue is NightGrade's deep blue
+        float tl = 0.299f * tintCur.R + 0.587f * tintCur.G + 0.114f * tintCur.B, nwk = NightGrade.W * 0.9f;
+        var tc = new Color(Mathf.Lerp(tintCur.R, tl, nwk), Mathf.Lerp(tintCur.G, tl, nwk), Mathf.Lerp(tintCur.B, tl, nwk), tintCur.A);
+        var eff = new Color(tc.R * nt.R, tc.G * nt.G, tc.B * nt.B, tintCur.A);
         LastTint = eff;
         if (GradeLog && (gradeLogT += dt) > 1f) { gradeLogT = 0f; GD.Print($"[grade] tint weather {tintCur} x night {nt} = {eff}, materials {tintMats.Count}, wx {wx}"); }
         if (MathF.Abs(eff.R - tintApplied.R) + MathF.Abs(eff.G - tintApplied.G) + MathF.Abs(eff.B - tintApplied.B) > 0.006f)
