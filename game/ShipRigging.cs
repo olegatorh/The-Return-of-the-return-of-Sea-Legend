@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Godot;
 
@@ -311,6 +312,52 @@ public partial class SeaView
         var wp = RiggingFx.ToRoot(e.Node, sm.Root) * e.Local;
         foreach (var q in sailPts) if (wp.DistanceSquaredTo(q) <= 1.0f) return true;
         return false;
+    }
+
+    /// <summary>SEADOGS_ROPEAUDIT=1: for every ship model folder builds the model and reports the ropes that would still hang in the air with all sails furled
+    /// (an end with no spar of its own node within 0.6 m that is not tied to a sail), and untied ropes with an end at a sail edge (within 1.5 m).</summary>
+    public static void RopeAudit()
+    {
+        string root = GameAssets.Resource("MODELS\\Ships");
+        int bad = 0, types = 0;
+        foreach (var d in Directory.GetDirectories(root).OrderBy(x => x))
+        {
+            string name = Path.GetFileName(d);
+            ShipModel sm;
+            try { sm = LoadShipModel(name, 3); } catch (Exception ex) { GD.Print($"[ropeaudit] {name}: load failed {ex.Message}"); continue; }
+            if (sm.Sails.Count == 0) continue;
+            types++;
+            var cache = new Dictionary<Node3D, Tris>();
+            int air = 0, cloth = 0, rest = 0;
+            var edge = SailEdgePoints(sm);
+            foreach (var r in sm.Ropes)
+            {
+                if (r.U != null || sm.SheetOf.ContainsKey(r)) continue;
+                rest++;
+                foreach (var e in new[] { r.A, r.B })
+                {
+                    Supported(sm, e, cache, new List<Vector3>(), 0.6f, out float dd);
+                    if (dd > 0.6f)
+                    {
+                        air++;
+                        if (System.Environment.GetEnvironmentVariable("SEADOGS_ROPEAUDIT") == "2")
+                        {
+                            var w = RiggingFx.ToRoot(e.Node, sm.Root) * e.Local; bool extra = sm.Ropes.IndexOf(r) >= 0 && r.A.Node == sm.Root || r.B.Node == sm.Root;
+                            GD.Print($"[ropeaudit]   {name}: air end on {e.Node.Name} at ({w.X:0.0},{w.Y:0.0},{w.Z:0.0}) {dd:0.0} m from its mesh; other ends {r.A.Node.Name}/{r.B.Node.Name}; hullend={extra}");
+                        }
+                        break;
+                    }
+                }
+                foreach (var e in new[] { r.A, r.B })
+                {
+                    var wp = RiggingFx.ToRoot(e.Node, sm.Root) * e.Local;
+                    if (edge.Any(q => wp.DistanceSquaredTo(q) <= 2.25f)) { cloth++; break; }
+                }
+            }
+            if (air > 0 || cloth > 0) bad++;
+            GD.Print($"[ropeaudit] {name}: sails {sm.Sails.Count} ropes {sm.Ropes.Count} tied {sm.SheetOf.Count} untied {rest} air-ends {air} at-sail-edge {cloth}");
+        }
+        GD.Print($"[ropeaudit] done: {types} ship models, {bad} with ropes left in the air or at a sail edge");
     }
 
     /// <summary>The sail whose edge passes within 1 m of a rope end (nearest wins), or null.</summary>

@@ -493,6 +493,7 @@ public partial class Main : Node
         };
 
         if (!host.LoadFile("seadogs.c", "<main>")) { GD.PrintErr("cannot load seadogs.c"); GetTree().Quit(1); return; }
+        if (System.Environment.GetEnvironmentVariable("SEADOGS_ROPEAUDIT") != null) { SeaView.RopeAudit(); GetTree().Quit(); return; }
         GD.Print($"[main] loaded {host.It.Funcs.Count} script functions, {host.It.Handlers.Count} event names with handlers, TemplateComplite handler: {host.It.Handlers.ContainsKey("LAi_event_Character_TemplateComplite")}");
     }
 
