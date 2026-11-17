@@ -71,7 +71,7 @@ public static class LocationLamps
             foreach (var lab in loc.LocatorsOfGroup(g.Name))
             {
                 if (!LocationLights.Add(loc, type, lab.M[12], lab.M[13], lab.M[14])) break;
-                var pl = LocationLights.Lights[^1]; pl.Gain = 0f; st.Lights.Add(pl);
+                var pl = LocationLights.Lights[^1]; pl.Gain = 0f; pl.Origin = $"street lamp locator group '{g.Name}' ({type}, models.night.lights)"; st.Lights.Add(pl);
             }
             if (log) GD.Print($"[lamps] {loc.Ent.Root.Get("id")?.Value}: group {g.Name} -> {type} x{st.Lights.Count}");
         }

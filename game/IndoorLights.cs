@@ -39,7 +39,8 @@ uniform float gain = 1.0;
 uniform float floor_k = 0.04;
 uniform float tex_k = 4.5;       // how much of the surface colour is lit (the texture stays visible)
 uniform vec3 inv_tint = vec3(1.0);   // 1 / (the night colour of the world materials): the surface colour is brought back to its own colour, so that warm light is warm on a blue-lit wall (not a grey-lilac mix)
-uniform float soft = 0.0;        // 1: a soft cap of the pool strength (no blown-out white next to a lamp)
+uniform float soft = 0.0;
+uniform float occl_k = 0.0;      // 1: outdoor pools check facing and line of sight (no light through a wall / gate)        // 1: a soft cap of the pool strength (no blown-out white next to a lamp)
 void fragment() {
     float d = texture(depth_tex, SCREEN_UV).x;
     vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, d);
@@ -52,10 +53,32 @@ void fragment() {
     vec3 n = normalize(cross(dFdx(vp.xyz), dFdy(vp.xyz)));
     if (dot(n, -vp.xyz) < 0.0) n = -n;
     n = normalize((INV_VIEW_MATRIX * vec4(n, 0.0)).xyz);
-    float ndl = max(dot(n, L / max(dist, 0.001)), 0.0);
+    float ndl_raw = dot(n, L / max(dist, 0.001));
+    float ndl = max(ndl_raw, 0.0);
     float a = 1.0 / (att.x + dist * att.y + dist * dist * att.z);
     float fade = 1.0 - smoothstep(radius * 0.55, radius, dist);
-    float lit = a * fade * (0.3 + 0.7 * ndl) * gain;
+    // a surface that faces away from the lamp (the far face of a wall / gate with the lamp on its other side) gets nothing; a small ambient part only for faces that are
+    // turned towards the light or sideways
+    float facing = smoothstep(-0.02, 0.3, ndl_raw);
+    float lit = a * fade * (0.3 + 0.7 * ndl) * gain * (occl_k > 0.5 ? facing : 1.0);
+    // line of sight in screen space: the segment surface -> lamp is sampled against the depth buffer; if the visible scene is clearly in front of the segment point, a wall is in between
+    if (occl_k > 0.5 && lit > 0.0005) {
+        vec3 st = wp + n * 0.12;
+        float vis = 1.0;
+        for (int i = 1; i <= 6; i++) {
+            vec3 sp = mix(st, lpos, float(i) / 8.0);
+            vec4 v4 = VIEW_MATRIX * vec4(sp, 1.0);
+            vec4 c4 = PROJECTION_MATRIX * v4;
+            vec2 uv = c4.xy / c4.w * 0.5 + 0.5;
+            if (uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0 || c4.w <= 0.0) continue;
+            float sd = texture(depth_tex, uv).x;
+            if (sd <= 0.00001) continue;
+            vec4 sv = INV_PROJECTION_MATRIX * vec4(uv * 2.0 - 1.0, sd, 1.0);
+            float scene_z = -sv.z / sv.w;
+            if (scene_z < -v4.z - 0.3) vis *= 0.35;
+        }
+        lit *= vis;
+    }
     lit = mix(lit, lit / (1.0 + lit), soft);
     vec3 base = min(texture(screen_tex, SCREEN_UV).rgb * inv_tint, vec3(1.6));
     // the lit surface keeps its own colour (x light) and gets a little of the flame's colour so that black corners are not left black
@@ -95,6 +118,7 @@ void fragment() {
         mat.SetShaderParameter("floor_k", floorK);
         mat.SetShaderParameter("tex_k", texK);
         mat.SetShaderParameter("soft", soft);
+        mat.SetShaderParameter("occl_k", soft > 0.5f ? 1f : 0f);
         var mi = new MeshInstance3D
         {
             Mesh = new SphereMesh { Radius = radius, Height = radius * 2f, RadialSegments = 24, Rings = 12 }, MaterialOverride = mat, Name = name,
@@ -129,6 +153,7 @@ void fragment() {
             var p = NewPool(loc, "IndoorLight_" + l.Type.Name, c, outdoor && !NightGrade.Old ? new Vector3(0.3f, 2.2f, 0.35f) : new Vector3(l.Type.Att0, l.Type.Att1, l.Type.Att2), r, outdoor ? (NightGrade.Old ? 0.13f : 0.02f) : 0.05f, outdoor ? (NightGrade.Old ? 3f : 5f) : 4.5f, outdoor && !NightGrade.Old ? 1f : 0f);
             p.Light = l; p.Node.Position = l.Pos;
             st.Pools[l] = p;
+            PoolAudit.Register(loc, outdoor ? "street" : "indoor", l.Origin + " [" + l.Type.Name + "]", l.Pos, r);
         }
         if (!st.Logged && st.Pools.Count > 0) { st.Logged = true; GD.Print($"[indoorlights] {loc.Ent.Root.Get("id")?.Value}: {st.Pools.Count} light pools, level {lvl:0.00}"); }
         int litN = 0; float litB = 0f;

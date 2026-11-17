@@ -34,6 +34,7 @@ public static class LocationLights
         public float K = 1f;                // current flicker factor
         public float Gain = 1f;             // 0..1 switch level (evening lamps fade in and out, see LocationLamps)
         public Node? Owner;
+        public string Origin = "script AddLight (locator group of the location script)";       // where the light comes from (audit: SEADOGS_POOLAUDIT)
         public MeshInstance3D? CoronaNode;
         public StandardMaterial3D? CoronaMat;
     }

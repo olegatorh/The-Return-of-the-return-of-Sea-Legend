@@ -295,12 +295,19 @@ if ($Sea) {
         # night look = the original's (owner's references 70 / 71): walls dark, neutral-warm, with their texture contrast (no grey-lilac wash), the light only from the lamps / windows:
         # a house wall of QC_town at 23:00 (arcade house, rgb 36 28 25 in this build; the owner's lilac wall was 38 31 41, hue 284): dark, not blue / lilac, texture contrast cv >= 0.15
         $fail += Invoke-Godot 'nightdark' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--at=-12,0,2,4.4@1200', '--camdist=4', '--shot-frame=2200') 300 @('[nightglow] QC_town: ')
-        $fail += Test-PngRegion 'nightdark' '730 100 1000 230' 'val <= 0.22; blue <= red + 8; hue <= 60; cv >= 0.15'
+        $fail += Test-PngRegion 'nightdark' '730 100 1000 230' 'val <= 0.22; blue <= red + 8; sat <= 0.45; cv >= 0.15'
         # the lantern house: warm amber wall under the lamps (hue 5-45, not white), the lit window glass glows like a lit room (bright amber)
         $fail += Invoke-Godot 'nightpool' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--at=2.0,0,-1.0,0.9@1200', '--camdist=4', '--shot-frame=2200') 300 @('[indoorlights] QC_town')
         $fail += Test-PngRegion 'nightpool' '440 130 600 170' 'hue >= 5; hue <= 45; sat >= 0.3; blue < red; val >= 0.2'
         # the lit window: warm, visibly lattice-barred (contrast cv >= 0.12), but much dimmer than the lamp core (val < 0.7)
         $fail += Test-PngRegion 'nightpool' '470 15 620 75' 'val >= 0.2; val <= 0.7; hue >= 18; hue <= 50; sat >= 0.4; cv >= 0.12'
+        # the town gate seen from OUTSIDE (QC_town_exit, the lamps of the gate stand on its far side): no lamp pool lights the face turned away from them (facing + line-of-sight test in the pool
+        # shader; the old build lit the whole gate orange, rgb 21 13 7 here, 2 2 2 without the pools): dark and not orange; every pool of the location has a real source (tools/pool_audit.py)
+        $env:SEADOGS_POOLAUDIT = '1'
+        $fail += Invoke-Godot 'nightgateout' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_town_exit,reload,reload1)@400', '--camdist=3', '--shot-frame=1500') 300 @('[poolaudit] QC_town_exit summary')
+        Remove-Item Env:SEADOGS_POOLAUDIT
+        $fail += Test-PngRegion 'nightgateout' '200 250 420 400' 'val <= 0.04; sat <= 0.5'
+        if (-not $env:SEADOGS_ONLY -or 'nightgateout' -match $env:SEADOGS_ONLY) { python "$root\tools\pool_audit.py" "$root\game\smoke_nightgateout.log"; if ($LASTEXITCODE -ne 0) { Write-Host '[nightgateout] pool_audit failed: a pool has no real source' -ForegroundColor Red; $fail += 1 } }
         # the gate / doors never glow (the old build lit the gap of the town gate): the dark gate of QC_town and the log audit of every glowing surface (only glass panes of window size)
         $env:SEADOGS_GLOWLIST = '1'
         $fail += Invoke-Godot 'nightgate' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@300', '--call=DoReloadCharacterToLocation(QC_town,reload,reload1)@400', '--camdist=3', '--shot-frame=1500') 300 @('[glowlist] QC_town')

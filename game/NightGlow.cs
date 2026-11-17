@@ -62,7 +62,7 @@ void fragment() {
     if (gain > 50.0) { vec2 cell = floor(vec2(UV.x, -UV.y) * 8.0); ALBEDO = vec3(0.05 + mod(cell.x, 4.0) * 0.15, 0.05 + mod(cell.y, 4.0) * 0.15, floor(cell.x / 4.0) * 0.25 + floor(cell.y / 4.0) * 0.5); }
 }";
 
-    sealed class Spot { public Vector3 Pos, Normal; public float Phase, Lit = 1f, Bright = 1f; public int Tris; public MeshInstance3D? Node; public ShaderMaterial? Mat; }
+    sealed class Spot { public Vector3 Pos, Normal; public float Phase, Lit = 1f, Bright = 1f; public string Origin = ""; public int Tris; public MeshInstance3D? Node; public ShaderMaterial? Mat; }
     sealed class State { public readonly List<Spot> Spots = new(); public readonly List<ShaderMaterial> PaneMats = new(); public readonly List<MeshInstance3D> Overlays = new(); public bool Logged; public int PaneTris, Windows, Rejected; }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LocationView, State> states = new();
     static Shader? paneShader;
@@ -152,7 +152,7 @@ void fragment() {
                         }
                     st.Windows++; st.PaneTris += g.Count;
                     var cen = (mn + mx) / 2f; var wn = new Vector3(nrm.X, 0f, nrm.Z).Normalized();
-                    st.Spots.Add(new Spot { Pos = cen + wn * 0.8f, Normal = wn, Tris = g.Count, Lit = bright < 0.2f ? 0f : 1f, Bright = bright, Phase = phase * 6.28f });
+                    st.Spots.Add(new Spot { Origin = $"window glass pane of {tex} ({w:0.0}x{h:0.0} m)", Pos = cen + wn * 0.8f, Normal = wn, Tris = g.Count, Lit = bright < 0.2f ? 0f : 1f, Bright = bright, Phase = phase * 6.28f });
                 }
                 if (pv.Count == 0) continue;
                 var parr = new Godot.Collections.Array(); parr.Resize((int)Mesh.ArrayType.Max);
@@ -176,6 +176,7 @@ void fragment() {
     public static void Tick(LocationView loc, float dt)
     {
         LitCount = 0; LitBase = 0f;
+        PoolAudit.Tick(loc);
         if (Off || !ModelFactory.ForwardPlus || !states.TryGetValue(loc, out var st)) return;
         float lvl = loc.Indoor ? 0f : LocationLamps.Eased;
         float t = (float)(Time.GetTicksMsec() / 1000.0);
@@ -191,6 +192,7 @@ void fragment() {
                 {
                     var (node, mat) = IndoorLights.MakePool(loc, "WindowGlow", IndoorLights.Amber, new Vector3(0.25f, 1.6f, 0.55f), 4.0f, 0.02f);
                     sp.Node = node; sp.Mat = mat; node.Position = sp.Pos;
+                    PoolAudit.Register(loc, "window", sp.Origin, sp.Pos, 4.0f);
                 }
                 sp.Node.Visible = true;
                 float fl = 0.9f + 0.1f * MathF.Sin(t * 1.7f + sp.Phase) * MathF.Sin(t * 0.43f + sp.Phase * 2f);
