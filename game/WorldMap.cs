@@ -95,23 +95,8 @@ public partial class WorldMapView : Node3D
     Attr? Root => ent?.Root;
 
     ShaderMaterial? seaMat;
+    static Shader? seaShader;
     float seaAni;
-    const string SeaShader = @"shader_type spatial;
-render_mode unshaded, cull_disabled;
-uniform sampler2D base_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
-uniform sampler2D wave_a : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D wave_b : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform float world = 2000.0;
-uniform float ani_tiling = 0.015;
-uniform float k = 0.0;
-varying vec2 wp;
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz; }
-void fragment() {
-    vec3 c = texture(base_tex, wp / world + 0.5).rgb;
-    vec3 w = mix(texture(wave_a, wp * ani_tiling).rgb, texture(wave_b, wp * ani_tiling).rgb, k);
-    ALBEDO = c + w * 0.5;
-}";
-
     /// <summary>Animated wave frame (8 fps, 32 frames, blended with the next one) as in WdmSea::LRender.</summary>
     void SetSeaFrame(float f)
     {
@@ -133,7 +118,8 @@ void fragment() {
         // water
         // original WdmSea: sea.tga is the picture of the WHOLE world (2000x2000 units, clamped, outside = its dark edge); an animated 32-frame wave
         // texture (two frames lerped, tiled 90x over the 6000 sea) is added at alpha 0.5 (WdmSeaDraw3)
-        seaMat = new ShaderMaterial { Shader = new Shader { Code = SeaShader } };
+        seaShader ??= GD.Load<Shader>("res://worldmap_sea.gdshader");     // own shader (game/worldmap_sea.gdshader): sRGB maths, shades, foam rim, night sparkle
+        seaMat = new ShaderMaterial { Shader = seaShader };
         seaMat.SetShaderParameter("base_tex", GameAssets.Texture("WorldMap\\Sea\\sea.tga"));
         seaMat.SetShaderParameter("world", 2000f);
         seaMat.SetShaderParameter("ani_tiling", 90f / 6000f);
@@ -148,6 +134,15 @@ void fragment() {
             var gm = GmFile.Parse(File.ReadAllBytes(islands));
             scene.AddChild(ModelFactory.Build(gm, "Islands", "WorldMap\\geometry", null));
             land = WorldLand.Build(gm);
+            if (land != null)
+            {
+                const float CoastMax = 60f;
+                var (img, ox, oz, sx, sz) = land.DistanceField(CoastMax);
+                seaMat.SetShaderParameter("coast_tex", ImageTexture.CreateFromImage(img));
+                seaMat.SetShaderParameter("coast_max", CoastMax);
+                seaMat.SetShaderParameter("coast_origin", new Vector2(ox, oz));
+                seaMat.SetShaderParameter("coast_size", new Vector2(sx, sz));
+            }
         }
 
         // towns, forts, bays; island names
@@ -186,6 +181,7 @@ void fragment() {
         string shipFile = GameAssets.Resource("MODELS\\WorldMap\\ship.gm");
         shipNode = File.Exists(shipFile) ? ModelFactory.Build(GmFile.Parse(File.ReadAllBytes(shipFile)), "PlayerShip", "WorldMap\\geometry", null) : new Node3D();
         scene.AddChild(shipNode);
+        { var sb = ModelFactory.Bounds(shipNode); if (sb.Size.Length() > 0.1f) { shipHL = Math.Max(sb.Size.X, sb.Size.Z) * 0.25f; shipHW = Math.Min(sb.Size.X, sb.Size.Z) * 0.25f; } GD.Print($"[map] player ship hull box: half length {shipHL:0.0}, half width {shipHW:0.0}"); }
 
         // starting position: the island the player sailed from (curIslandId) + displacement, or the saved map position
         var pc = it.CallTop("GetMainCharacter").Attr;
@@ -257,7 +253,7 @@ void fragment() {
             mapTime += dt;
             MovePlayerShip(Math.Min(dt, 0.1f), turn);
             if (System.Environment.GetEnvironmentVariable("SEADOGS_MAPLOG") != null && (int)(mapTime * 0.5f) != (int)((mapTime - dt) * 0.5f))
-                GD.Print($"[maplog] t={mapTime:0.0} ship ({shipX:0.0},{shipZ:0.0}) ay={shipAy:0.00} vel={shipVel:0.0} turn={shipTurn:0.00} sail={sail} windK={WindSpeedFactor(shipX, shipZ, shipAy):0.00} enc={encs.Count}");
+                GD.Print($"[maplog] t={mapTime:0.0} ship ({shipX:0.0},{shipZ:0.0}) ay={shipAy:0.00} free={ShipFree(shipX, shipZ, shipAy)} vel={shipVel:0.0} turn={shipTurn:0.00} sail={sail} windK={WindSpeedFactor(shipX, shipZ, shipAy):0.00} enc={encs.Count}");
         }
         PublishShip();
         // the script (calendar.c, debug screens) may set worldMap.date.* itself: take the clock from the attributes when they differ from what the engine published last
@@ -343,13 +339,85 @@ void fragment() {
         if (shipVel > limit) shipVel = limit;
         shipTurn = Math.Clamp(shipTurn, -ShipMaxTurn, ShipMaxTurn);
         float move = shipVel * WindSpeedFactor(shipX, shipZ, shipAy) * dt;
-        float nx = shipX + MathF.Sin(shipAy) * move, nz = shipZ + MathF.Cos(shipAy) * move;
+        float nx = shipX + MathF.Sin(shipAy) * move, nz = shipZ + MathF.Cos(shipAy) * move, oldAy = shipAy;
         shipAy += shipTurn * dt;
         float k = Math.Min(ShipBrake * dt, 1f);
         shipTurn -= shipTurn * k; shipVel -= shipVel * k;
-        // islands are solid for the ship (it can still sail out of a bay: only a move that ends on land is refused)
-        if (land == null || !land.IsLand(nx, nz)) { shipX = nx; shipZ = nz; }
-        else shipVel = 0f;
+        // islands are solid for the ship (WdmIslands::CollisionTest tests the hull rectangle, not the centre; a collision stops the ship and kicks it back; WdmPlayerShip::PushOutFromIsland
+        // moves a ship that stands in an island out to the nearest free water)
+        if (land == null) { shipX = nx; shipZ = nz; return; }
+        float newAy = shipAy;
+        if (!ShipFree(shipX, shipZ, oldAy))                    // inside an island (teleported, spawned, old save): out to the nearest free water, heading kept
+        {
+            PushOutFromIsland();
+            shipVel = 0f;
+            return;
+        }
+        if (ShipFree(nx, nz, newAy))
+        {
+            shipX = nx; shipZ = nz;
+            if (hitPoint is { } hp && new Vector2(shipX - hp.X, shipZ - hp.Y).Length() > 15f) { GD.Print($"[map] ship sailed away from the coast after the hit ({shipX:0},{shipZ:0})"); hitPoint = null; }
+            return;
+        }
+        if (hitPoint == null) { hitPoint = new Vector2(shipX, shipZ); GD.Print($"[map] ship blocked by the coast at ({shipX:0},{shipZ:0}) heading {shipAy:0.00}"); }
+        // blocked: the turn with a slide along one axis, the turn alone, a small shift that makes the turn possible (the kick-back of WdmShip: every step is itself free, so the ship
+        // never jumps across a thin island), then the move without the turn; otherwise it stops. The ship at a coast can always swing away.
+        if (ShipFree(nx, shipZ, newAy)) shipX = nx;
+        else if (ShipFree(shipX, nz, newAy)) shipZ = nz;
+        else if (ShipFree(shipX, shipZ, newAy)) { /* the turn alone */ }
+        else
+        {
+            bool found = false;
+            for (int ri = 1; ri <= 3 && !found; ri++)
+                for (int a = 0; a < 12 && !found; a++)
+                {
+                    float ang = a * MathF.Tau / 12f, r = ri * 0.6f, cx = shipX + MathF.Sin(ang) * r, cz = shipZ + MathF.Cos(ang) * r;
+                    if (ShipFree(cx, cz, newAy) && ShipFree((cx + shipX) * 0.5f, (cz + shipZ) * 0.5f, oldAy)) { shipX = cx; shipZ = cz; found = true; }
+                }
+            if (!found)
+            {
+                shipAy = oldAy;
+                if (ShipFree(nx, nz, oldAy)) { shipX = nx; shipZ = nz; return; }
+                else if (ShipFree(nx, shipZ, oldAy)) shipX = nx;
+                else if (ShipFree(shipX, nz, oldAy)) shipZ = nz;
+                else { float bx = shipX - MathF.Sin(oldAy) * 0.5f, bz = shipZ - MathF.Cos(oldAy) * 0.5f; if (ShipFree(bx, bz, oldAy)) { shipX = bx; shipZ = bz; } }
+            }
+        }
+        shipVel = 0f;
+    }
+
+    // hull rectangle of the player's ship on the map (half length / half width, from the model)
+    float shipHL = 3f, shipHW = 1f;
+    Vector2? hitPoint;           // where the ship last struck the coast (cleared when it has sailed 15 units away)
+
+    /// <summary>True if the hull rectangle at (x, z, ay) touches no land cell: 5 x 3 sample points over the box (the land mask cell is 3 units).</summary>
+    bool ShipFree(float x, float z, float ay)
+    {
+        if (land == null) return true;
+        float sn = MathF.Sin(ay), cs = MathF.Cos(ay);
+        for (int i = -2; i <= 2; i++)
+            for (int j = -1; j <= 1; j++)
+            {
+                float lf = i * 0.5f * shipHL, lr = j * shipHW;                 // forward, right
+                if (land.IsLand(x + sn * lf + cs * lr, z + cs * lf - sn * lr)) return false;
+            }
+        return true;
+    }
+
+    /// <summary>The spiral of WdmPlayerShip::PushOutFromIsland: the nearest place round the ship where the hull stands in water.</summary>
+    void PushOutFromIsland()
+    {
+        float ang = 0f;
+        for (float r = 1.5f; r < 400f; r += 1.5f, ang += MathF.PI * 0.4f)
+        {
+            float px = shipX + r * MathF.Sin(ang), pz = shipZ + r * MathF.Cos(ang);
+            if (ShipFree(px, pz, shipAy))
+            {
+                GD.Print($"[map] ship was inside an island at ({shipX:0},{shipZ:0}): pushed out to ({px:0},{pz:0})");
+                shipX = px; shipZ = pz;
+                return;
+            }
+        }
     }
 
     public void SailKey(int dir) => sail = Math.Clamp(sail + 0.5f * dir, 0f, 1f);
@@ -366,8 +434,8 @@ void fragment() {
     // colour the whole map is multiplied with: (hour, rgb); night is a dark blue, dawn pink, dusk orange, noon untouched. Linear between keys, wrapping at 24 h.
     static readonly (float h, float r, float g, float b)[] DayKeys =
     {
-        (0f, 0.38f, 0.44f, 0.70f), (4.5f, 0.40f, 0.46f, 0.72f), (6f, 0.88f, 0.64f, 0.58f), (7.5f, 1f, 0.94f, 0.86f), (9f, 1f, 1f, 1f),
-        (16.5f, 1f, 1f, 0.98f), (18f, 1f, 0.82f, 0.62f), (19.5f, 0.78f, 0.52f, 0.50f), (21f, 0.44f, 0.47f, 0.72f), (24f, 0.38f, 0.44f, 0.70f),
+        (0f, 0.22f, 0.29f, 0.45f), (4.5f, 0.23f, 0.30f, 0.46f), (6f, 0.88f, 0.64f, 0.58f), (7.5f, 1f, 0.94f, 0.86f), (9f, 1f, 1f, 1f),
+        (16.5f, 1f, 1f, 0.98f), (18f, 1f, 0.82f, 0.62f), (19.5f, 0.78f, 0.52f, 0.50f), (21f, 0.25f, 0.32f, 0.48f), (24f, 0.22f, 0.29f, 0.45f),
     };
 
     public static Color DaylightColor(float hour)
@@ -389,6 +457,13 @@ void fragment() {
         var c = DaylightColor(hour);
         tint.Color = c;
         tintLayer.Visible = true;
+        if (seaMat != null)
+        {
+            float h24 = ((hour % 24f) + 24f) % 24f;
+            float night = h24 < 5.5f ? 1f : h24 < 7f ? 1f - (h24 - 5.5f) / 1.5f : h24 < 19f ? 0f : h24 < 21f ? (h24 - 19f) / 2f : 1f;
+            seaMat.SetShaderParameter("night", night * night * (3f - 2f * night));
+            seaMat.SetShaderParameter("tint", new Vector3(c.R, c.G, c.B));
+        }
         int hh = (int)hour;
         if (hh != lastTintHour) { lastTintHour = hh; GD.Print($"[map] daylight at {hour:0.0} h: multiply {c.R:0.00},{c.G:0.00},{c.B:0.00}"); }
     }

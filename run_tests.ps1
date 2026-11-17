@@ -22,7 +22,7 @@ if ($Quiet) { $o = dotnet build "$root\game\SeaDogs.csproj" -nologo -v q 2>&1; i
 else { dotnet build "$root\game\SeaDogs.csproj" -nologo -v q }
 if ($LASTEXITCODE -ne 0) { $fail++ }
 
-function Invoke-Godot([string]$name, [string[]]$userArgs, [int]$timeoutSec, [string[]]$mustContain = @()) {
+function Invoke-Godot([string]$name, [string[]]$userArgs, [int]$timeoutSec, [string[]]$mustContain = @(), [string[]]$mustNotContain = @()) {
     if ($env:SEADOGS_ONLY -and $name -notmatch $env:SEADOGS_ONLY) { return 0 }   # run a subset: $env:SEADOGS_ONLY='q_eng4|q_pearl'
     $godot = "$root\godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe"
     $shot = "$root\game\smoke_$name.png"
@@ -36,6 +36,7 @@ function Invoke-Godot([string]$name, [string[]]$userArgs, [int]$timeoutSec, [str
     $bad = $text -split "`n" | Where-Object { $_ -match '^\[errors\]|^\[unresolved\]|UNRESOLVED function IDoExit|SCRIPT ERROR|^ERROR: System\.|Unhandled exception|^ERROR: Invalid polygon data' }
     if (-not (Test-Path $shot)) { Write-Host "[$name] no screenshot was produced (the run did not reach the end)" -ForegroundColor Red; return 1 }
     foreach ($m in $mustContain) { if ($text -notmatch [regex]::Escape($m)) { Write-Host "[$name] expected in the log: $m" -ForegroundColor Red; return 1 } }
+    foreach ($m in $mustNotContain) { if ($text -match [regex]::Escape($m)) { Write-Host "[$name] must NOT appear in the log: $m" -ForegroundColor Red; return 1 } }
     if ($bad) { Write-Host "[$name] problems:" -ForegroundColor Red; $bad | Select-Object -First 20 | ForEach-Object { Write-Host "  $_" }; return 1 }
     Say "ok (screenshot: game\smoke_$name.png, log: game\smoke_$name.log)" 'Green'
     return 0
@@ -73,6 +74,11 @@ if ($Sea) {
         # navigator ring: one cell per gun of the player's ship (Lugger VML: 4+4 beam guns, 2 bow, 2 stern)
         $hc = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--set=Characters[0].Ship.Type=18@305', '--call=SetBaseShipData(#Blaze)@306', '--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450', '--sail=+1@700', '--seapos=-681,-42,4.71@800', '--shot-frame=1500')
         $fail += Invoke-Godot 'hudcells' $hc 300 @('[hud] cells: port 4 starboard 4 bow 2 stern 2')
+        # a ship that stands partly in the island (a spawn / map exit at the coast) is lifted to the nearest water at once instead of sitting in the rocks (SeaGrounding.MoveInWater);
+        # (-796,-62) is a hull half on the shore of Quebradas Costillas, (-900,-300) is deep inside the island
+        $sc = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450', '--sail=+1@700', '--sail=+1@705',
+                '--seapos=-796,-62,4.71@800', '--seapos=-900,-300,1@1000', '--shot-frame=1300')
+        $fail += Invoke-Godot 'seacoast' $sc 300 @('Blaze was inside the island at (-796,-62), moved to the water', 'Blaze was inside the island at (-900,-300), moved to the water')
         # sea -> world map -> back to the sea at the island (the tutorial deck scene the script starts on the first map visit is not reached before the shot)
         $b = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450',
                '--sail=+1@700', '--seapos=-600,-101,4.71@800', '--ctl=BI_MapEnter@1000', '--act@1250', '--shot-frame=2000')
@@ -130,6 +136,15 @@ if ($Sea) {
                 '--mapmeet@1500', '--key=Enter@1510', '--key=Enter@1700', '--shot-frame=3200')
         $fail += Invoke-Godot 'mapencounter' $ec 300 @('encounter with ship type 0', '[sea] ship fenc_', 'task: attack Blaze')
         Remove-Item Env:SEADOGS_MAPLOG, Env:SEADOGS_MAPSPEED, Env:SEADOGS_MAPSAIL, Env:SEADOGS_SEED
+        # the world-map ship never ends inside an island (WdmIslands::CollisionTest = the hull rectangle) and can always sail away: it starts at the coast of Quebradas Costillas heading into the land at full sail
+        # (the move is refused: "blocked by the coast"), the helm is turned for a while (the ship swings in place and leaves: "sailed away"), then it is teleported into the island (pushed out: "was inside an island")
+        # and the ship is sent into the land from three more sides; every [maplog] line must say free=True (the hull rectangle on water)
+        $env:SEADOGS_MAPLOG = '1'; $env:SEADOGS_MAPSPEED = '3'; $env:SEADOGS_MAPSAIL = '1'; $env:SEADOGS_MAPNOKILL = '1'; $env:SEADOGS_SEED = '7'
+        $mc = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450',
+                '--sail=+1@700', '--seapos=-600,-101,4.71@800', '--ctl=BI_MapEnter@1000', '--set=worldMap.date.hourPerSec=0.0001@1010', '--set=Characters[0].worldmapencountersoff=1@1010',
+                '--move=1,0@1100-1450', '--mappos=-13,-240,0@1500', '--mappos=-641,559,3.14@1700', '--mappos=-641,559,4.71@1900', '--shot-frame=2100')
+        $fail += Invoke-Godot 'mapcoast' $mc 400 @('[map] ship blocked by the coast', '[map] ship sailed away from the coast after the hit', '[map] ship was inside an island', 'free=True') @('free=False')
+        Remove-Item Env:SEADOGS_MAPLOG, Env:SEADOGS_MAPSPEED, Env:SEADOGS_MAPSAIL, Env:SEADOGS_MAPNOKILL, Env:SEADOGS_SEED
         # Martinique: the French squadron is placed abeam and shot at; the script must apply the damage (a perfect gunner for this shot: the per-ball
         # dispersion of Ball_AddBall grows with 1.2 - TmpSkill.Accuracy and the tutorial gunner would miss now and then)
         $c = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450',

@@ -8,8 +8,8 @@ namespace SeaDogs;
 /// Keeping ships in the water. The island is a trimesh (BuildIslandCollision); a ship's hull footprint is sampled at bow, stern, quarters and sides,
 /// and a point counts as land when the island surface above it is higher than the draught. Rules:
 ///  * a move (or a turn) that would put any hull point on land is refused: the ship stops (speed, drift and turn rate die) as the original did on a shore hit;
-///  * a ship that already stands on land (spawned there by the script, pushed by another ship, an old save) may only move in a way that takes it out,
-///    and if it is fully inside an island it is lifted to the nearest free water at once.
+///  * a ship that already stands on land (spawned there by the script, pushed by another ship, an old save) is lifted to the nearest free water at once
+///    (before: only when 9 of 11 hull points were on land; a ship half in the island could not move at all).
 /// </summary>
 public partial class SeaView
 {
@@ -53,9 +53,10 @@ public partial class SeaView
     {
         if (island == null || islandBody == null) { s.X = nx; s.Z = nz; return false; }
         var cur = LandUnder(s, s.X, s.Z, oldAy);
-        if (cur.touching > 0 && cur.touching >= Samples.Length - 2)
+        if (cur.touching > 0)
         {
-            // fully inside the island (spawned / pushed there): lift it to the nearest water
+            // any hull point on land (spawned / pushed there, a map exit at the coast): lift it to the nearest water. (A partly grounded hull used to be allowed only moves that freed ALL points
+            // at once, which no move does: the ship sat in the island for ever - the original's SHIP pushes such a hull out as well)
             var (fx, fz) = NearestWater(s, s.X, s.Z, s.Ay);
             GD.Print($"[sea] {s.Chr.Get("id")?.Value} was inside the island at ({s.X:0},{s.Z:0}), moved to the water at ({fx:0},{fz:0})");
             s.X = fx; s.Z = fz; s.Speed = 0f; s.Drift = 0f; s.TurnRate = 0f;

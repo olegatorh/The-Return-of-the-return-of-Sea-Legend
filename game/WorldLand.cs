@@ -95,6 +95,37 @@ public sealed class WorldLand
         return cx >= 0 && cz >= 0 && cx < w && cz < h && grid[cz * w + cx] != 0;
     }
 
+    /// <summary>Distance to the coast for the sea shader: an L8 image (value = distance / maxDist), 1 cell = Cell units, origin (minX, minZ) in engine coordinates, row 0 = minZ.
+    /// Two-pass chamfer transform of the land mask; the outer ring is pinned to "far" so the clamped texture never shows a shallow edge.</summary>
+    public (Godot.Image img, float minX, float minZ, float sizeX, float sizeZ) DistanceField(float maxDist)
+    {
+        var d = new float[w * h];
+        const float Big = 1e6f, D1 = 1f, D2 = 1.4142f;
+        for (int i = 0; i < d.Length; i++) d[i] = grid[i] != 0 ? 0f : Big;
+        for (int z = 0; z < h; z++) for (int x = 0; x < w; x++)
+        {
+            float v = d[z * w + x];
+            if (x > 0) v = Math.Min(v, d[z * w + x - 1] + D1);
+            if (z > 0) { v = Math.Min(v, d[(z - 1) * w + x] + D1); if (x > 0) v = Math.Min(v, d[(z - 1) * w + x - 1] + D2); if (x < w - 1) v = Math.Min(v, d[(z - 1) * w + x + 1] + D2); }
+            d[z * w + x] = v;
+        }
+        for (int z = h - 1; z >= 0; z--) for (int x = w - 1; x >= 0; x--)
+        {
+            float v = d[z * w + x];
+            if (x < w - 1) v = Math.Min(v, d[z * w + x + 1] + D1);
+            if (z < h - 1) { v = Math.Min(v, d[(z + 1) * w + x] + D1); if (x < w - 1) v = Math.Min(v, d[(z + 1) * w + x + 1] + D2); if (x > 0) v = Math.Min(v, d[(z + 1) * w + x - 1] + D2); }
+            d[z * w + x] = v;
+        }
+        var bytes = new byte[w * h];
+        for (int z = 0; z < h; z++) for (int x = 0; x < w; x++)
+        {
+            bool edge = x < 2 || z < 2 || x >= w - 2 || z >= h - 2;
+            float u = edge ? 1f : Math.Clamp(d[z * w + x] * Cell / maxDist, 0f, 1f);
+            bytes[z * w + x] = (byte)(u * 255f + 0.5f);
+        }
+        return (Godot.Image.CreateFromData(w, h, false, Godot.Image.Format.L8, bytes), minX, minZ, w * Cell, h * Cell);
+    }
+
     /// <summary>The nearest water point to (x, z) (the point itself when it is water): used to put a ship that spawned on a coast cell back into the sea.</summary>
     public (float x, float z) NearestSea(float x, float z)
     {
