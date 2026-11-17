@@ -133,9 +133,9 @@ public static class LocationLights
                 Position = l.Pos,
                 Name = "Corona_" + t.Name,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                VisibilityRangeEnd = t.CoronaRange > 0 ? t.CoronaRange : 30f,
-                VisibilityRangeEndMargin = Math.Max(t.CoronaRange * 0.3f, 1f),
-                VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self,
+                VisibilityRangeEnd = SoftCorona ? 0f : (t.CoronaRange > 0 ? t.CoronaRange : 30f),         // the soft halo of a lamp is visible at any distance (no switching off by range)
+                VisibilityRangeEndMargin = SoftCorona ? 0f : Math.Max(t.CoronaRange * 0.3f, 1f),
+                VisibilityRangeFadeMode = SoftCorona ? GeometryInstance3D.VisibilityRangeFadeModeEnum.Disabled : GeometryInstance3D.VisibilityRangeFadeModeEnum.Self,
             };
             parent.AddChild(l.CoronaNode);
         }
@@ -148,8 +148,11 @@ public static class LocationLights
     public static void RemoveOwned(Node owner) => Lights.RemoveAll(l => l.Owner == owner);
 
     /// <summary>Flicker: a fast random amplitude (no interpolation, freq Hz) plus a slow interpolated one (freqSlow Hz).</summary>
+    public static int CoronaCount; public static float CoronaBase;         // test hook SEADOGS_POOLLOG: lit lamp halos and the sum of their (steady) strength
+
     public static void Tick(float dt, Vector3 cam)
     {
+        int cn = 0; float cb = 0f;
         foreach (var l in Lights)
         {
             var t = l.Type;
@@ -187,11 +190,22 @@ public static class LocationLights
                 if (d > 0.4f) { a *= 1f - (d - 0.4f) / 0.6f; a *= a; }
                 float dev = 1f + Math.Clamp(l.I * 0.4f, -0.1f, 0.1f);
                 a = Math.Clamp(a * l.CoronaVis * dev * l.Gain, 0f, 1f);
-                if (SoftCorona) l.CoronaMat.AlbedoColor = new Color(1f, 0.6f, 0.26f, a * 0.55f);   // a small warm halo, not the star-burst
-                else l.CoronaMat.AlbedoColor = new Color(1f, 1f, 1f, a);
+                if (SoftCorona)
+                {
+                    // a small warm halo with a bright yellow-orange core, not the star-burst; visible at ANY distance: no range cutoff, no distance fade (the old corona fell to 0 at coronaRange
+                    // and was switched off beyond it: lamps "appeared" when the hero came closer). Far away the sprite grows a little so that it stays a visible point.
+                    float aa = Math.Clamp(dev * l.Gain, 0f, 1f);
+                    l.CoronaMat.AlbedoColor = new Color(1f, 0.68f, 0.3f, aa * 0.8f);
+                    float far = Math.Max(1f, dist * 0.012f / Math.Max(t.CoronaSize * 1.1f, 0.2f));
+                    l.CoronaNode.Scale = new Vector3(dev * far, dev * far, dev * far);
+                    if (l.Gain > 0.01f) { cn++; cb += l.Gain; }
+                    continue;
+                }
+                l.CoronaMat.AlbedoColor = new Color(1f, 1f, 1f, a);
                 l.CoronaNode.Scale = new Vector3(dev, dev, dev);
             }
         }
+        CoronaCount = cn; CoronaBase = cb;
     }
 
     /// <summary>The strongest lights at a point (up to <paramref name="max"/>), strongest first.</summary>

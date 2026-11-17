@@ -21,8 +21,8 @@ public static class IndoorLights
     static readonly float K = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_INDOORK"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var k) ? k : 1f;
     const float MaxRadius = 8.5f;                   // a pool never reaches further than this (a heater's range is 40 m)
     const float PlayerRadius = 5.5f;
-    public static readonly Color Amber = new(1f, 0.52f, 0.2f);        // the colour of every flame / lamp pool
-    const float OutdoorRadius = 8f, OutdoorK = 0.95f;     // a street lamp: a wider, softer pool than a candle
+    public static readonly Color Amber = new(1f, 0.46f, 0.12f);        // the colour of every flame / lamp pool
+    const float OutdoorRadius = 6.5f, OutdoorK = 2.6f;     // a street lamp: a wider, softer pool than a candle
 
     static bool Lamp(string type) => type.Equals("lamp", StringComparison.OrdinalIgnoreCase) || type.Equals("heater", StringComparison.OrdinalIgnoreCase) || type.StartsWith("torchlight", StringComparison.OrdinalIgnoreCase);
 
@@ -38,6 +38,7 @@ uniform float radius = 6.0;
 uniform float gain = 1.0;
 uniform float floor_k = 0.04;
 uniform float tex_k = 4.5;       // how much of the surface colour is lit (the texture stays visible)
+uniform vec3 inv_tint = vec3(1.0);   // 1 / (the night colour of the world materials): the surface colour is brought back to its own colour, so that warm light is warm on a blue-lit wall (not a grey-lilac mix)
 uniform float soft = 0.0;        // 1: a soft cap of the pool strength (no blown-out white next to a lamp)
 void fragment() {
     float d = texture(depth_tex, SCREEN_UV).x;
@@ -56,12 +57,19 @@ void fragment() {
     float fade = 1.0 - smoothstep(radius * 0.55, radius, dist);
     float lit = a * fade * (0.3 + 0.7 * ndl) * gain;
     lit = mix(lit, lit / (1.0 + lit), soft);
-    vec3 base = texture(screen_tex, SCREEN_UV).rgb;
+    vec3 base = min(texture(screen_tex, SCREEN_UV).rgb * inv_tint, vec3(1.6));
     // the lit surface keeps its own colour (x light) and gets a little of the flame's colour so that black corners are not left black
     ALBEDO = (base * tex_k + vec3(floor_k)) * col * lit;
 }";
 
     static Shader? shader;
+    /// <summary>The night colour of the world materials as a linear multiplier, inverted for the pool shader (outdoors only: <paramref name="on"/>).</summary>
+    public static void SetTint(ShaderMaterial m, bool on)
+    {
+        var t = NightGrade.AlbedoTint;
+        m.SetShaderParameter("inv_tint", on ? new Vector3(1f / Math.Max(MathF.Pow(t.R, 2.2f), 0.06f), 1f / Math.Max(MathF.Pow(t.G, 2.2f), 0.06f), 1f / Math.Max(MathF.Pow(t.B, 2.2f), 0.06f)) : Vector3.One);
+    }
+    public static int LitCount; public static float LitBase;       // test hook SEADOGS_POOLLOG: lit street pools now and the sum of their steady strength (no flicker)
     sealed class Pool { public MeshInstance3D Node = null!; public ShaderMaterial Mat = null!; public LocationLights.PointLight? Light; public float Base; }
     sealed class State { public readonly Dictionary<LocationLights.PointLight, Pool> Pools = new(); public Pool? Hero; public bool Logged; }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LocationView, State> states = new();
@@ -73,7 +81,7 @@ void fragment() {
     /// <summary>A light volume for other night effects (window spill): the node (visible = false at first) and its material (parameters gain, lpos).</summary>
     public static (MeshInstance3D node, ShaderMaterial mat) MakePool(Node parent, string name, Color col, Vector3 att, float radius, float floorK)
     {
-        var p = NewPool(parent, name, col, att, radius, floorK, 3.0f, 1f);
+        var p = NewPool(parent, name, col, att, radius, floorK, 5f, 1f);
         return (p.Node, p.Mat);
     }
 
@@ -118,11 +126,12 @@ void fragment() {
             c = NightGrade.Old ? new Color(c.R / mx, c.G / mx, c.B / mx).Lerp(new Color(1f, 0.82f, 0.58f), 0.35f) : new Color(c.R / mx, c.G / mx, c.B / mx).Lerp(Amber, 0.5f);       // the colour only (strength comes from the attenuation): warm amber, never white
             float r = Math.Min(outdoor ? (NightGrade.Old ? 9f : OutdoorRadius) : MaxRadius, Math.Max(2.5f, l.Type.Range));
             if (l.Type.Name.Equals("candle", StringComparison.OrdinalIgnoreCase)) r = Math.Min(r, 5f);
-            var p = NewPool(loc, "IndoorLight_" + l.Type.Name, c, new Vector3(l.Type.Att0, l.Type.Att1, l.Type.Att2), r, outdoor ? (NightGrade.Old ? 0.13f : 0.05f) : 0.05f, outdoor ? (NightGrade.Old ? 3f : 2.4f) : 4.5f, outdoor && !NightGrade.Old ? 1f : 0f);
+            var p = NewPool(loc, "IndoorLight_" + l.Type.Name, c, outdoor && !NightGrade.Old ? new Vector3(0.3f, 2.2f, 0.35f) : new Vector3(l.Type.Att0, l.Type.Att1, l.Type.Att2), r, outdoor ? (NightGrade.Old ? 0.13f : 0.02f) : 0.05f, outdoor ? (NightGrade.Old ? 3f : 5f) : 4.5f, outdoor && !NightGrade.Old ? 1f : 0f);
             p.Light = l; p.Node.Position = l.Pos;
             st.Pools[l] = p;
         }
         if (!st.Logged && st.Pools.Count > 0) { st.Logged = true; GD.Print($"[indoorlights] {loc.Ent.Root.Get("id")?.Value}: {st.Pools.Count} light pools, level {lvl:0.00}"); }
+        int litN = 0; float litB = 0f;
         foreach (var kv in st.Pools.ToArray())
         {
             if (!GodotObject.IsInstanceValid(kv.Value.Node) || !LocationLights.Lights.Contains(kv.Key)) { if (GodotObject.IsInstanceValid(kv.Value.Node)) kv.Value.Node.QueueFree(); st.Pools.Remove(kv.Key); continue; }
@@ -130,7 +139,10 @@ void fragment() {
             kv.Value.Node.Visible = g > 0.01f;
             kv.Value.Mat.SetShaderParameter("gain", g);
             kv.Value.Mat.SetShaderParameter("lpos", kv.Value.Node.GlobalPosition);
+            SetTint(kv.Value.Mat, outdoor);
+            if (g > 0.01f) { litN++; litB += lvl * kv.Key.Gain; }
         }
+        LitCount = litN; LitBase = litB;
         // the hero's own reach of light: warm, soft, short
         var hero = outdoor ? null : CharacterView.All.Values.FirstOrDefault(c => c.IsPlayer && c.Placed);
         if (hero != null)
