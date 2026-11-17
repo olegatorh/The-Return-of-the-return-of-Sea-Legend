@@ -230,6 +230,9 @@ void fragment() {
     }
 
     // ------------------------------------------------------------------ rainbow (rain.cpp: a 1600 m rect 1900 m ahead of the world +z axis at height 350, additive)
+    static readonly float RainbowK = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_RAINBOWK"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rk) ? rk : 0.35f;
+    static readonly bool RainbowLog = System.Environment.GetEnvironmentVariable("SEADOGS_RAINBOWLOG") != null;
+    int lastRbLog = -1;
     MeshInstance3D? rainbow;
     ShaderMaterial? rainbowMat;
     string rainbowTex = "";
@@ -251,8 +254,12 @@ void fragment() {
         var cp = cam!.GlobalPosition;
         rainbow.GlobalPosition = new Vector3(cp.X + 0.32f * 1900f, 350f, cp.Z - 0.72f * 1900f);       // engine z is Godot -z
         rainbow.Scale = new Vector3(1600f, 1600f, 1f);
-        float k = Math.Clamp((rainBlend - 0.3f) / 0.7f, 0f, 1f) * 0.55f;
+        // rain.cpp draws it with the colour 0x0F0F0F (texture x 0.06, additive; the port uses 0.35 so that the arc stays visible on a bright sky) and a depth test: a faint arc far away in the sky, hidden behind hills and buildings.
+        // (the port had 0.55 and no depth test: it hung over the castle in front of the near hills)
+        float k = Math.Clamp((rainBlend - 0.3f) / 0.7f, 0f, 1f) * RainbowK;
         rainbowMat!.SetShaderParameter("color", new Color(k, k, k));
+        rainbowMat.SetShaderParameter("occl_dist", 1850f);                 // the quad is 1900 m away: scene geometry nearer than this hides it
+        if (RainbowLog && (int)(time) % 5 == 0 && (int)time != lastRbLog) { lastRbLog = (int)time; GD.Print($"[rainbow] on k {k:0.000} at {rainbow.GlobalPosition} cam {cp}"); }
     }
 
     // ------------------------------------------------------------------ stars and the moon

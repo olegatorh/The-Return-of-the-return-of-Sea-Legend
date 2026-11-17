@@ -106,17 +106,18 @@ public partial class LocAnimals : Node3D
     /// <summary>AddFlys x y z (Direct3D): 1..8 fireflies round the lamp, radius 0.6 m.</summary>
     public void AddFlys(float x, float y, float z)
     {
-        var tex = GameAssets.Texture("LocEfx\\firefly.tga");
+        // the sprite of firefly.tga showed as striped squares round the lamp; Forward+: a small soft round glow instead (depth tested, never through walls)
+        var tex = LocationLights.SoftCorona ? LocationLights.SoftGlow() : GameAssets.Texture("LocEfx\\firefly.tga");
         int n = 1 + rng.RandiRange(0, 7);
         for (int i = 0; i < n; i++)
         {
             var mat = new StandardMaterial3D
             {
                 ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled,
-                Transparency = BaseMaterial3D.TransparencyEnum.Alpha, BlendMode = BaseMaterial3D.BlendModeEnum.Add, AlbedoTexture = tex, AlbedoColor = new Color(1f, 0.95f, 0.6f),
-                NoDepthTest = false,
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha, BlendMode = BaseMaterial3D.BlendModeEnum.Add, AlbedoTexture = tex, AlbedoColor = LocationLights.SoftCorona ? new Color(1f, 0.62f, 0.22f, 0.85f) : new Color(1f, 0.95f, 0.6f),
+                NoDepthTest = false, DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled,
             };
-            var mi = new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(0.09f, 0.09f) }, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            var mi = new MeshInstance3D { Mesh = new QuadMesh { Size = LocationLights.SoftCorona ? new Vector2(0.16f, 0.16f) : new Vector2(0.09f, 0.09f) }, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
             AddChild(mi);
             flies.Add((mi, new Vector3(x, y, -z), 0.6f, new Vector3(1.2f + rng.Randf() * 2f, 1.5f + rng.Randf() * 2f, 1f + rng.Randf() * 2f), new Vector3(rng.Randf(), rng.Randf(), rng.Randf()) * Mathf.Tau));
         }

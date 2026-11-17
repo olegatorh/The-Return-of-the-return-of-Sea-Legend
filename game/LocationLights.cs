@@ -41,7 +41,7 @@ public static class LocationLights
     /// <summary>Forward+: the lights.ini corona sprites (star-bursts, a big saturated disc) are replaced by a small soft warm halo; SEADOGS_OLDCORONA=1 keeps the originals.</summary>
     public static readonly bool SoftCorona = ModelFactory.ForwardPlus && System.Environment.GetEnvironmentVariable("SEADOGS_OLDCORONA") == null;
     static ImageTexture? softGlow;
-    static Texture2D SoftGlow()
+    public static Texture2D SoftGlow()
     {
         if (softGlow != null) return softGlow;
         const int N = 64;
@@ -187,7 +187,7 @@ public static class LocationLights
                 if (d > 0.4f) { a *= 1f - (d - 0.4f) / 0.6f; a *= a; }
                 float dev = 1f + Math.Clamp(l.I * 0.4f, -0.1f, 0.1f);
                 a = Math.Clamp(a * l.CoronaVis * dev * l.Gain, 0f, 1f);
-                if (SoftCorona) { var c0 = t.Color; float m = Math.Max(0.01f, Math.Max(c0.R, Math.Max(c0.G, c0.B))); l.CoronaMat.AlbedoColor = new Color(1f, 0.78f + 0.2f * c0.G / m * 0.5f, 0.52f, a * 0.5f); }   // a small warm halo, not the star-burst
+                if (SoftCorona) l.CoronaMat.AlbedoColor = new Color(1f, 0.6f, 0.26f, a * 0.55f);   // a small warm halo, not the star-burst
                 else l.CoronaMat.AlbedoColor = new Color(1f, 1f, 1f, a);
                 l.CoronaNode.Scale = new Vector3(dev, dev, dev);
             }

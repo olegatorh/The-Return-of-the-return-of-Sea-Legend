@@ -16,6 +16,8 @@ public partial class WeatherFx
 {
     sealed class FlareRt { public float Dist, Size, Alpha; public int Sub; public Color Col; public MeshInstance3D Node = null!; public ShaderMaterial Mat = null!; }
 
+    static readonly bool SunLog = System.Environment.GetEnvironmentVariable("SEADOGS_SUNLOG2") != null;
+    int lastSunLog = -1;
     public static Vector3 LastSunDir;      // the last sun direction (test hook SEADOGS_LOOKSUN)
     MeshInstance3D? sunGlowNode;
     ShaderMaterial? sunGlowMat;
@@ -34,6 +36,8 @@ uniform vec4 color : source_color = vec4(1.0);
 uniform vec2 uv_scale = vec2(1.0);
 uniform vec2 uv_off = vec2(0.0);
 uniform bool clip_sea = true;
+uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
+uniform float occl_dist = 1350.0;     // anything of the scene nearer than this (the sky dome is 1400 m) hides the glow: never seen through walls, hills, the hero
 varying float wy;
 void vertex() {
     // a camera facing quad
@@ -46,6 +50,13 @@ void vertex() {
 }
 void fragment() {
     if (clip_sea && wy < 0.0) discard;
+    float sd = texture(depth_tex, SCREEN_UV).x;
+    if (sd > 0.000001) {
+        vec4 vp = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, sd, 1.0);
+        vp.xyz /= vp.w;
+        float sdist = length(vp.xyz);
+        if (sdist < 1380.0 || (sdist > 1420.0 && sdist < occl_dist)) discard;      // 1380..1420: the sky dome itself (it writes depth, the engine's sky does not)
+    }
     vec3 c = texture(tex, UV * uv_scale + uv_off).rgb;
     ALBEDO = c * color.rgb;
     ALPHA = 1.0;
@@ -87,6 +98,7 @@ void fragment() {
         smSun = !sunBuilt || smSun == Vector3.Zero ? sunTarget : smSun.Lerp(sunTarget, 1f - MathF.Exp(-dt / Math.Max(0.05f, SeaWaves.Tau))).Normalized();      // the sun glides to the new record's position during a weather transition
         var sunDir = smSun;
         LastSunDir = sunDir;
+        if (SunLog && (int)(time * 2) % 4 == 0 && (int)(time * 2) != lastSunLog) { lastSunLog = (int)(time * 2); GD.Print($"[sun] dir {sunDir} visible-trace pending, camera fwd {-cam.GlobalTransform.Basis.Z}"); }
         var cp = cam.GlobalPosition;
         float glowDist = F(r, "Glow.Dist", 3500f), glowSize = F(r, "Glow.Size", 1250f);
         float far = Math.Max(500f, cam.Far * 0.85f), d = Math.Min(glowDist, far), k = d / glowDist;      // the same angles at a distance the far plane lets through
@@ -94,14 +106,17 @@ void fragment() {
         bool visible = true;
         if (cam.GetWorld3D()?.DirectSpaceState is { } space)
         {
-            var q = PhysicsRayQueryParameters3D.Create(cp, cp + sunDir * 6000f, 1u << 4);
-            if (space.IntersectRay(q).Count > 0) visible = false;
+            var q = PhysicsRayQueryParameters3D.Create(cp, cp + sunDir * 6000f, (1u << 4) | (LocKey != null ? 1u : 0u));      // in a location the hills and houses (static trimesh colliders) hide the sun too
+            var hit = space.IntersectRay(q);
+            if (hit.Count > 0 && (LocKey == null || hit["collider"].As<GodotObject>() is StaticBody3D)) visible = false;
         }
         float decay = Math.Max(0.1f, F(r, "Glow.DecayTime", 8f));
         glowAlpha = Math.Clamp(glowAlpha + (visible ? 1f : -1f) * dt * decay, 0f, 1f);
+        if (SunLog && lastSunLog == (int)(time * 2)) GD.Print($"[sun] visible {visible} glowAlpha {glowAlpha:0.00} flareAlpha {flareAlpha:0.00}");
         var fwd = -cam.GlobalTransform.Basis.Z;
         bool inView = fwd.Dot(sunDir) > 0.35f;
-        flareAlpha = Math.Clamp(flareAlpha + (inView && visible ? 1f : -1f) * dt * 8f, 0f, 1f);
+        bool flaresOk = LocKey == null && sunDir.Y > 0.25f;                // no lens-flare ring on land and none at dusk / night (the moon)
+        flareAlpha = Math.Clamp(flareAlpha + (inView && visible && flaresOk ? 1f : -1f) * dt * 8f, 0f, 1f);
 
         var gcT = ArgbToColor(r.Find("Glow.Color", false)?.Value, Colors.White);
         smGc = smGcSet ? smGc.Lerp(gcT, 1f - MathF.Exp(-dt / Math.Max(0.05f, SeaWaves.Tau))) : gcT; smGcSet = true;

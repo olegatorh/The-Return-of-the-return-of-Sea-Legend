@@ -30,12 +30,19 @@ public partial class OutdoorEnv : Node3D
     }
 
 
+    static readonly bool OldSkyFade = System.Environment.GetEnvironmentVariable("SEADOGS_OLDSKYFADE") != null;      // before / after test of the z-fight stripes
+    static readonly float SkyHold = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_SKYFADEHOLD"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var shd) ? shd : -1f;      // test: hold the old / new sky cross-fade at this value
+    bool skyLookHooked;
     public void Sync(Interp it, Camera3D? cam, float dt)
     {
         time += dt;
         // debug: SEADOGS_SKYLOOK="yawDeg,pitchDeg" turns the camera to a sky direction (sky seam checks)
-        if (cam != null && System.Environment.GetEnvironmentVariable("SEADOGS_SKYLOOK")?.Split(',') is { Length: 2 } sl)
-            cam.Rotation = new Vector3(Mathf.DegToRad(Conv.ParseFloatPrefix(sl[1])), Mathf.DegToRad(Conv.ParseFloatPrefix(sl[0])), 0);
+        if (System.Environment.GetEnvironmentVariable("SEADOGS_SKYLOOK")?.Split(',') is { Length: 2 } sl && !skyLookHooked)
+        {
+            skyLookHooked = true;
+            var rot = new Vector3(Mathf.DegToRad(Conv.ParseFloatPrefix(sl[1])), Mathf.DegToRad(Conv.ParseFloatPrefix(sl[0])), 0);
+            RenderingServer.FramePreDraw += () => { var c = GetViewport()?.GetCamera3D(); if (c != null && GodotObject.IsInstanceValid(c)) c.GlobalRotation = rot; };      // after the land camera has moved it
+        }
         Entity? skyEnt = null, seaEnt = null;
         foreach (var e in it.Entities)
         {
@@ -69,10 +76,12 @@ public partial class OutdoorEnv : Node3D
             skyTint = Sm("skytint", scol);
         }
         else { FreeOldSky(); if (sky != null) { sky.QueueFree(); sky = null; skyDir = ""; skyMats = new(); } if (fogDome != null) { fogDome.QueueFree(); fogDome = null; } }
-        if (skyOld != null) { skyFade += dt / Math.Max(6f, Tau * 3f); if (skyFade >= 1f) { skyFade = 1f; reflPrev = null; FreeOldSky(); foreach (var m in skyMats) SkyFading(m, false); } }
+        if (skyOld != null) { skyFade += dt / Math.Max(6f, Tau * 3f); if (SkyHold >= 0f) skyFade = SkyHold; if (skyFade >= 1f) { skyFade = 1f; reflPrev = null; FreeOldSky(); foreach (var m in skyMats) SkyFading(m, false); } }
         foreach (var m in skyMats) m.SetShaderParameter("tint", new Vector4(skyTint.R, skyTint.G, skyTint.B, skyOld != null ? skyFade : 1f));
         if (sky != null && cam != null) { sky.GlobalPosition = cam.GlobalPosition; sky.Rotation = new Vector3(0, skyYaw, 0); }
-        if (skyOld != null && cam != null) skyOld.GlobalPosition = cam.GlobalPosition;
+        // the fading-out old sky is a slightly larger sphere BEHIND the new one: two coincident domes (old yaw, other tessellation) z-fought and showed vertical stripes /
+        // rays during the 77 s weather fade (evening -> night)
+        if (skyOld != null && cam != null) { skyOld.GlobalPosition = cam.GlobalPosition; if (!OldSkyFade) { skyOld.Scale = Vector3.One * 1.015f; skyOld.Rotation = new Vector3(0, skyYaw, 0); } }
         SyncFogDome(it, cam);
         if (clouds == null) { clouds = new SkyClouds { Name = "Clouds" }; AddChild(clouds); }
         clouds.Sync(it, cam, dt, sky != null);
