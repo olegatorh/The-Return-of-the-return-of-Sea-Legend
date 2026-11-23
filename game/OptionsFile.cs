@@ -15,7 +15,8 @@ public static class OptionsFile
 {
     // key bindings saved by earlier port builds (modern WASD scheme, unbound or mouse-bound defaults) are dropped once: the original defaults of CONTROLS/init_pc.c apply
     const string ControlsMark = "portControlsVersion", ControlsVersion = "2";
-    static string FilePath(string name) => Path.Combine(SaveFiles.Dir.Length > 0 ? SaveFiles.Dir : ".", name + ".txt");
+    // SEADOGS_OPTIONS_DIR: the test scripts keep the options (key bindings, volumes ...) in their own folder, so that a test run (ctlconflict remaps keys!) never changes the player's options
+    static string FilePath(string name) => Path.Combine(System.Environment.GetEnvironmentVariable("SEADOGS_OPTIONS_DIR") is { Length: > 0 } od ? od : SaveFiles.Dir.Length > 0 ? SaveFiles.Dir : ".", name + ".txt");
 
     public static void Save(string name, Attr root)
     {

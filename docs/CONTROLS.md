@@ -119,6 +119,7 @@ Test hooks: `--mousemove=dx,dy@A-B` (raw mouse motion per frame), `--btn=L+|L-|R
 * Hero: `Player::Rotate` turns by `(ChrTurnH.fValue + 12 for ChrTurnHR - 12 for ChrTurnHL) * 0.01` rad per frame (at most 0.3), at the action's "Turn speed" (run/walk 5.5, idle 4.0 rad/s); `ChrForward` / `ChrBackward` walk along the heading; run is the default, `ChrRun` (Shift) walks.
 * Camera: yaw follows the hero's heading with `rotInertia` 5 (angle decays like exp(-5 t)); the mouse Y only tilts it (`vAx` inertia). Test: scenario `landcamfollow` (`SEADOGS_CAMLOG=N` prints `[camera]` every N frames and `[camfollow] ok`).
 * The mouse counts are the raw window pixels (`ScreenRelative`, whole counts with the remainder carried), not the stretch-scaled `Relative` (it was 0.5-0.6 x and lost small moves). `--mousemove` now works without a captured mouse.
+* Test runs and the player's options: `ctlconflict` remaps keys and the options are written to `saves/options.txt`, which once left the player's walking on W / S. The test scripts (`run_tests.ps1`, `tools/godot_args.ps1`) now set `SEADOGS_OPTIONS_DIR=saves_test`, so options of a test run go to `saves_test/` and `saves/options.txt` is never touched by a test (`OptionsFile.cs`).
 * A save made by an earlier build can carry `ChrForward = KEY_W`, `ChrBackward = KEY_S` (old port defaults) in `objControlsState`; then the right/middle mouse button do not walk until the keys are reset on the options page.
 
 ## Key conflict check on the options pages (`game/KeyConflicts.cs`, scenario `ctlconflict`)

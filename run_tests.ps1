@@ -43,6 +43,8 @@ function Test-PngRegion([string]$name, [string]$region, [string]$cond) {
     return 0
 }
 
+# the tests keep their own options (key bindings ...): a run must never overwrite the player's saves\options.txt
+if (-not $env:SEADOGS_OPTIONS_DIR) { $env:SEADOGS_OPTIONS_DIR = "$root\saves_test" }
 function Invoke-Godot([string]$name, [string[]]$userArgs, [int]$timeoutSec, [string[]]$mustContain = @(), [string[]]$mustNotContain = @()) {
     if ($env:SEADOGS_ONLY -and $name -notmatch $env:SEADOGS_ONLY) { return 0 }   # run a subset: $env:SEADOGS_ONLY='q_eng4|q_pearl'
     $godot = "$root\godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe"

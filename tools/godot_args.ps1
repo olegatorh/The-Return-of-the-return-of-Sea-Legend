@@ -3,6 +3,7 @@
 param([string]$ArgText, [string]$Grep = '.', [int]$Timeout = 300, [int]$Max = 60, [switch]$Visible, [string]$Resolution = '1280x720', [string]$ShotName = 'tool_run.png', [string]$LogName = 'tool_run', [string]$Engine = '')
 $ArgList = $ArgText -split "s*;s*"
 $root = Split-Path $PSScriptRoot -Parent
+if (-not $env:SEADOGS_OPTIONS_DIR) { $env:SEADOGS_OPTIONS_DIR = "$root\saves_test" }      # test runs keep their own options: they must not change the player's saves\options.txt
 $godot = "$root\godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe"
 $log = "$root\game\$LogName.log"
 Remove-Item $log, "$log.err" -ErrorAction SilentlyContinue
