@@ -124,7 +124,11 @@ public partial class Main : Node
         RenderingServer.GlobalShaderParameterAdd("night_w", RenderingServer.GlobalShaderParameterType.Float, 0.0f);
         RenderingServer.GlobalShaderParameterAdd("lin", RenderingServer.GlobalShaderParameterType.Float, RenderingServer.GetCurrentRenderingMethod() == "forward_plus" ? 1.0f : 0.0f);
         string res = ProjectSettings.GlobalizePath("res://");
-        string game = System.Environment.GetEnvironmentVariable("SEADOGS_GAME") ?? Path.GetFullPath(Path.Combine(res, "..", ".."));
+        // the game data (RESOURCE) comes from port/gamedata when it exists (tools/make_standalone.ps1 copies it there: the port then runs without the original game folder),
+        // otherwise from the folder above the port; SEADOGS_GAME / --game= override both
+        string standaloneData = Path.GetFullPath(Path.Combine(res, "..", "gamedata"));
+        string game = System.Environment.GetEnvironmentVariable("SEADOGS_GAME")
+            ?? (Directory.Exists(Path.Combine(standaloneData, "RESOURCE")) ? standaloneData : Path.GetFullPath(Path.Combine(res, "..", "..")));
         foreach (var a in OS.GetCmdlineUserArgs())
         {
             if (a.StartsWith("--game=")) game = a.Substring(7);
