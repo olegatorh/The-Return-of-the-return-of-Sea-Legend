@@ -553,3 +553,9 @@ MainMenuDouble
 Головне меню (Esc)
 
 }
+
+TimeScaleX10
+{
+Прискорення часу ×10
+
+}

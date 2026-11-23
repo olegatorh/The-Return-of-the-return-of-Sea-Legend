@@ -110,8 +110,48 @@ public static class Ctl
             GD.Print($"[controls] group={it.Globals.GetValueOrDefault("curKeyGroupName")?.Val.ToString()} locked: " + string.Join(",", T.All.Where(c => c.Locked && c.SystemCode >= 0).Select(c => c.Name)));
         foreach (var (name, on) in T.Changes())
         {
+            if (name == SpeedControl) { if (Log) GD.Print($"[controls] x10 {(on ? "on" : "off")} raise={raise()} allowed={Ctl.Allowed(name)}"); if (on && raise() && Ctl.Allowed(name)) ToggleSpeed10(); continue; }
             if (!raise() || RoutedByMain.Contains(name) || PortKeysWin.Contains(name)) continue;
             it.FireEvent(on ? "Control Activation" : "Control Deactivation", new List<V> { V.Str(name) });
+        }
+    }
+
+    // ------------------------------------------------------------------ x10 time acceleration (port control)
+    /// <summary>The port's own control "TimeScaleX10" (default key X): one press sets the game speed to x10, the next press returns to x1. It is a real script control in the groups
+    /// of the pages (land, fight, sea from the 1st and 3rd person, map), so that it shows up on the key binding page and is saved with the other options.</summary>
+    public const string SpeedControl = "TimeScaleX10";
+    static readonly string[] SpeedGroups = { "PrimaryLand", "FightModeControls", "Sailing1Pers", "Sailing3Pers", "WorldMapControls" };
+
+    public static void EnsureSpeedControl(long frame)
+    {
+        if (it == null || frame % 20 != 9 || !it.Funcs.ContainsKey("CI_CreateAndSetControls")) return;
+        if (!it.Globals.TryGetValue("objControlsState", out var st) || st.Val.Attr is not { } root) return;
+        if (root.Find("map.controls.ICancel", false) == null || root.Find("map.controls." + SpeedControl, false) != null) return;      // the table is not built yet / already there
+        it.CallTop("CI_CreateAndSetControls", V.Str(SpeedGroups[0]), V.Str(SpeedControl), V.Int(0x58), V.Int(0), V.Int(1));        // 0x58 = VK_X
+        for (int g = 1; g < SpeedGroups.Length; g++) it.CallTop("MapControlToGroup", V.Str(SpeedControl), V.Str(SpeedGroups[g]));
+        if (Log) GD.Print("[controls] x10 control registered");
+    }
+
+    /// <summary>Does what the original "+" handler (seadogs.c, TimeScaleFaster) does for its top step: TimeScaleCounter 36 = x10 (the limit with the map enter locked; on the world map
+    /// the original caps the counter at 8 = x3), the perk TimeSpeed marks the accelerated time, the log shows the factor; the second press goes back to x1.</summary>
+    public static void ToggleSpeed10()
+    {
+        if (it == null || !it.Globals.TryGetValue("TimeScaleCounter", out var counter)) return;
+        bool onMap = it.Entities.Any(e => !e.Deleted && e.Class.Equals("worldmap", StringComparison.OrdinalIgnoreCase));
+        int fast = onMap ? 8 : 36;
+        int cur = (int)Conv.ToFloat(counter.Val);
+        int next = cur >= fast ? 0 : fast;
+        counter.Val = V.Int(next);
+        float scale = 1f + next * 0.25f;
+        it.CallTop("Log_SetStringToLog", V.Str("x" + Conv.FloatToConcat(scale)));
+        if (next == 0)
+        {
+            if (Conv.ToInt(it.CallTop("IsPerkIntoList", V.Str("TimeSpeed"))) != 0) { it.CallTop("SetTimeScale", V.Float(1f)); it.CallTop("DelPerkFromActiveList", V.Str("TimeSpeed")); }
+        }
+        else
+        {
+            it.CallTop("SetTimeScale", V.Float(scale));
+            if (Conv.ToInt(it.CallTop("IsPerkIntoList", V.Str("TimeSpeed"))) == 0) it.CallTop("AddPerkToActiveList", V.Str("TimeSpeed"));
         }
     }
 

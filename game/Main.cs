@@ -1174,6 +1174,7 @@ public partial class Main : Node
         }
         Ctl.PatchKeyImages(frames);
         Ctl.PurgePortControls(Engine.GetFramesDrawn());
+        Ctl.EnsureSpeedControl(Engine.GetFramesDrawn());
         Ctl.Frame(() => true);           // the control service: raises Control Activation / Deactivation for the controls the window does not route itself
         UpdateWorld((float)delta);
         RaiseCameraPosAng();
@@ -1232,7 +1233,7 @@ public partial class Main : Node
         if (weatherTableAt == frames) WeatherFx.DumpTable(host.It);
         foreach (var (f, id) in weatherForce) if (f == frames) weatherFx.Force(host.It, id);
         foreach (var (f, p) in dumps) if (f == frames) host.It.DumpPath(ResolveCharIdx(p));
-        foreach (var (f, n) in ctls) if (f == frames) { if (landHud?.Command(n) != true) host.It.FireEvent("Control Activation", new List<V> { V.Str(n) }); }
+        foreach (var (f, n) in ctls) if (f == frames) { if (n == Ctl.SpeedControl) Ctl.ToggleSpeed10(); else if (landHud?.Command(n) != true) host.It.FireEvent("Control Activation", new List<V> { V.Str(n) }); }
         foreach (var (f, dir) in sails) if (f == frames) sea.SailKey(dir);
         foreach (var (f, what) in rigTests) if (f == frames) sea.RigTest(what);
         foreach (var f in seaActions.ToArray()) if (f == frames) SeaAction();
