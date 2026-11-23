@@ -122,6 +122,7 @@ public partial class WorldMapView : Node3D
         seaMat = new ShaderMaterial { Shader = seaShader };
         seaMat.SetShaderParameter("base_tex", GameAssets.Texture("WorldMap\\Sea\\sea.tga"));
         seaMat.SetShaderParameter("world", 2000f);
+        if (int.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_MAPSEADBG"), out int sdbg)) seaMat.SetShaderParameter("dbg", sdbg);
         seaMat.SetShaderParameter("ani_tiling", 90f / 6000f);
         SetSeaFrame(0f);
         scene.AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new Vector2(6000, 6000) }, MaterialOverride = seaMat, Name = "MapSea", Position = new Vector3(0, -0.5f, 0) });
