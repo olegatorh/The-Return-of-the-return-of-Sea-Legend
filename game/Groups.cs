@@ -25,6 +25,8 @@ public static class GroupsState
     public static void Tick(Interp it, float dt)
     {
         R.DecayAlarms(dt);
+        BrdIt = it;
+        BrdCheck(dt);
         var members = CharacterView.All.Values.Where(c => c.Placed).ToList();
         if (members.Count > 0)
         {
@@ -40,6 +42,47 @@ public static class GroupsState
         R.ExpireTargets(dt);
     }
 
+    /// <summary>Test knob (env SEADOGS_OLDTARGET=1): the previous target rule (look radius only, nearest enemy) - to show what the hear radius fixed.</summary>
+    static readonly bool OldTarget = System.Environment.GetEnvironmentVariable("SEADOGS_OLDTARGET") != null;
+    /// <summary>Env SEADOGS_BRDCHECK=3,8: that many seconds after the boarding crew ("brdenemy") appears log "[brdcheck] t=3s enemies=E stay=S fight=F farthest_stay=D": the number of enemies idling (task Stay) and the hero distance of the farthest one.</summary>
+    static readonly float[] BrdCheckAt = (System.Environment.GetEnvironmentVariable("SEADOGS_BRDCHECK") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => float.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+    static float brdT = -1f; static int brdNext; static bool brdHuntDone; static Dictionary<CharacterView, Vector3> brdPrev = new(); static Interp? BrdIt;
+    /// <summary>Env SEADOGS_BRDHUNT=loc2 (with SEADOGS_BRDCHECK): 0.3 s after the enemy crew appears the hero's crew is killed and the hero is put on that locator.</summary>
+    static readonly string BrdHunt = System.Environment.GetEnvironmentVariable("SEADOGS_BRDHUNT") ?? "";
+
+    static void BrdCheck(float dt)
+    {
+        if (BrdCheckAt.Length == 0) return;
+        var foes = CharacterView.All.Values.Where(c => c.Placed && !c.IsPlayer && c.IsAlive && string.Equals(GroupOf(c.Ent.Root), "brdenemy", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (foes.Count == 0) { brdT = -1f; brdNext = 0; brdHuntDone = false; return; }
+        brdT = brdT < 0f ? 0f : brdT + dt;
+        if (BrdHunt != "" && !brdHuntDone && brdT >= 0.3f)
+        {
+            // hunt test: the hero's own crew dies and the hero stands at a far locator - every enemy is farther than the look radius from every living man of the player's side
+            brdHuntDone = true;
+            foreach (var c in CharacterView.All.Values.Where(c => !c.IsPlayer && c.IsAlive && string.Equals(GroupOf(c.Ent.Root), "player", StringComparison.OrdinalIgnoreCase)).ToList())
+                BrdIt?.CallTop("LAi_KillCharacter", V.A(c.Ent.Root));
+            CharacterView.All.Values.FirstOrDefault(c => c.IsPlayer)?.TeleportToLocator("rld", BrdHunt);
+            GD.Print($"[brdcheck] hunt: crew killed, hero moved to rld.{BrdHunt}");
+        }
+        if (brdNext >= BrdCheckAt.Length || brdT < BrdCheckAt[brdNext]) return;
+        var hero = CharacterView.All.Values.FirstOrDefault(c => c.IsPlayer);
+        int stay = foes.Count(c => c.TaskName == "Stay"), fight = foes.Count(c => c.TaskName == "Fight");
+        float far = 0f;
+        foreach (var c in foes.Where(c => c.TaskName == "Stay")) if (hero != null) far = Math.Max(far, MathF.Sqrt((hero.ScriptPos.X - c.ScriptPos.X) * (hero.ScriptPos.X - c.ScriptPos.X) + (hero.ScriptPos.Z - c.ScriptPos.Z) * (hero.ScriptPos.Z - c.ScriptPos.Z)));
+        // stuck: a fighter that runs at the hero (farther than 4 m) but has not moved 1.5 m since the previous check
+        int stuck = 0; var now = new Dictionary<CharacterView, Vector3>();
+        foreach (var c in foes)
+        {
+            now[c] = c.ScriptPos;
+            if (hero != null && c.TaskName == "Fight" && brdPrev.TryGetValue(c, out var pp) && (c.ScriptPos - pp).Length() < 1.5f
+                && new Vector2(hero.ScriptPos.X - c.ScriptPos.X, hero.ScriptPos.Z - c.ScriptPos.Z).Length() > 4f) { stuck++; GD.Print(FormattableString.Invariant($"[brdcheck] stuck: {c.Id} at ({c.ScriptPos.X:0.0},{c.ScriptPos.Z:0.0}) hero ({hero.ScriptPos.X:0.0},{hero.ScriptPos.Z:0.0})")); }
+        }
+        brdPrev = now;
+        GD.Print(FormattableString.Invariant($"[brdcheck] t={BrdCheckAt[brdNext]:0}s enemies={foes.Count} stay={stay} fight={fight} stuck={stuck} farthest_stay={far:0.0}"));
+        brdNext++;
+    }
+
     static string GroupOf(Attr chr) => chr.Find("chr_ai.group", false)?.Value ?? "";
     static int IndexOf(Attr chr) => (int)Conv.ParseFloatPrefix(chr.Get("index")?.Value);
 
@@ -52,7 +95,12 @@ public static class GroupsState
 
     static CharacterView? Find(int index) => CharacterView.All.Values.FirstOrDefault(c => IndexOf(c.Ent.Root) == index);
 
-    /// <summary>The nearest valid enemy of <paramref name="chr"/>: a remembered attacker first, otherwise anybody hostile inside the group's look radius.</summary>
+    /// <summary>
+    /// The target of <paramref name="chr"/> (characters_groups.cpp CharacterVisibleCheck + MsgGetOptimalTarget): a remembered attacker first; otherwise every living enemy
+    /// inside the group's look radius OR hear radius (hearing has no view angle and no visibility test; FightGroupsEx sets it to 40 000 000 for both boarding crews, so
+    /// every sailor of the deck knows the whole deck) plus what a mate within the "say" radius sees; with several candidates the engine takes the one with the least
+    /// squared distance * (0.5 + n * n * 0.5), n = how many others are already fighting him - the crowd spreads over the enemies instead of all running at the nearest one.
+    /// </summary>
     static int Target(Attr chr)
     {
         var me = View(chr);
@@ -60,36 +108,44 @@ public static class GroupsState
         foreach (int a in R.Remembered(IndexOf(chr)))
             if (Find(a) is { } c && c.Placed && c.IsAlive) return a;
         var grp = R.G(GroupOf(chr));
-        int best = Seen(me, grp.Look);
-        if (best >= 0) return best;
-        // nobody in sight: the engine's group "say" radius - a mate within it who sees an enemy tells the others (boarding crews across the deck find each other)
-        float bd = float.MaxValue;
-        foreach (var m in CharacterView.All.Values)
+        var cand = new HashSet<CharacterView>();
+        Seen(me, OldTarget ? grp.Look : Math.Max(grp.Look, grp.Hear), cand);
+        // the engine's group "say" radius: a mate within it who has detected an enemy tells the others (boarding crews across the deck find each other)
+        if (cand.Count == 0)
+            foreach (var m in CharacterView.All.Values)
+            {
+                if (ReferenceEquals(m, me) || !m.Placed || !m.IsAlive || !string.Equals(GroupOf(m.Ent.Root), GroupOf(chr), StringComparison.OrdinalIgnoreCase)) continue;
+                var q = m.ScriptPos - me.ScriptPos;
+                if (q.X * q.X + q.Z * q.Z > grp.Say * grp.Say) continue;
+                Seen(m, OldTarget ? grp.Look : Math.Max(grp.Look, grp.Hear), cand);
+            }
+        if (cand.Count == 0) return -1;
+        CharacterView? best = null; float bv = float.MaxValue;
+        bool armed = cand.Count > 1 && !OldTarget;
+        foreach (var t in cand)
         {
-            if (ReferenceEquals(m, me) || !m.Placed || !m.IsAlive || !string.Equals(GroupOf(m.Ent.Root), GroupOf(chr), StringComparison.OrdinalIgnoreCase)) continue;
-            var q = m.ScriptPos - me.ScriptPos;
-            if (q.X * q.X + q.Z * q.Z > grp.Say * grp.Say) continue;
-            int t = Seen(m, grp.Look);
-            if (t < 0 || Find(t) is not { } tv) continue;
-            var p = tv.ScriptPos - me.ScriptPos;
-            float d2 = p.X * p.X + p.Z * p.Z;
-            if (d2 < bd) { bd = d2; best = t; }
+            if (armed && !t.HasBlade) continue;                  // MsgGetOptimalTarget skips an enemy without a weapon in hand when there is a choice
+            int n = 0;
+            foreach (var o in CharacterView.All.Values)
+                if (!ReferenceEquals(o, t) && !ReferenceEquals(o, me) && o.Placed && o.IsAlive && ReferenceEquals(o.FightTarget, t)) n++;
+            var p = t.ScriptPos - me.ScriptPos;
+            float v = OldTarget ? p.X * p.X + p.Z * p.Z : (p.X * p.X + p.Y * p.Y + p.Z * p.Z) * (0.5f + n * n * 0.5f);
+            if (v < bv) { bv = v; best = t; }
         }
-        return best;
+        if (best == null) foreach (var t in cand) { var p = t.ScriptPos - me.ScriptPos; float v = p.X * p.X + p.Z * p.Z; if (v < bv) { bv = v; best = t; } }
+        return best == null ? -1 : IndexOf(best.Ent.Root);
     }
 
-    /// <summary>The nearest living enemy of <paramref name="me"/> within <paramref name="look"/> metres (plan distance), or -1.</summary>
-    static int Seen(CharacterView me, float look)
+    /// <summary>Adds every living enemy of <paramref name="me"/> within <paramref name="radius"/> metres (plan distance) to <paramref name="into"/>.</summary>
+    static void Seen(CharacterView me, float radius, HashSet<CharacterView> into)
     {
-        int best = -1; float bd = look * look;
+        float r2 = radius * radius;
         foreach (var c in CharacterView.All.Values)
         {
             if (ReferenceEquals(c, me) || !c.Placed || !c.IsAlive || !Enemy(me.Ent.Root, c.Ent.Root)) continue;
             var p = c.ScriptPos - me.ScriptPos;
-            float d2 = p.X * p.X + p.Z * p.Z;
-            if (d2 < bd) { bd = d2; best = IndexOf(c.Ent.Root); }
+            if (p.X * p.X + p.Z * p.Z < r2) into.Add(c);
         }
-        return best;
     }
 
     public static V OnMessage(Interp it, V[] d)

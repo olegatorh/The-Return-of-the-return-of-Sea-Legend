@@ -54,13 +54,19 @@ public partial class CharacterView : Node3D
     public bool FightMode
     {
         get => fightMode;
-        set
-        {
-            if (fightMode == value) return;
-            fightMode = value;
-            if (!value) { swingAnim = false; atkHitIn = -1f; atkTarget = null; queuedSwing = null; Blocking = false; blockUntil = 0f; }      // fgtCurType = fgt_none
-            if (rig != null && Placed && rig.Play(value ? "Normal to fight" : "Fight to normal", false, true)) playing = "draw";
-        }
+        set => SetFightModeTo(value, true);
+    }
+
+    /// <summary>
+    /// Character::SetFightMode(on, isPlayAni): "ChangeFightMode" plays the draw / sheathe animation, the script message "SetFightMode" (boarding start, location load with
+    /// the sword out) does NOT - the blade is in the hand at once (character.cpp, MSG_CHARACTER_EX_MSG "SetFightMode" -> SetFightMode(on, false)).
+    /// </summary>
+    public void SetFightModeTo(bool value, bool playAnim)
+    {
+        if (fightMode == value) return;
+        fightMode = value;
+        if (!value) { swingAnim = false; atkHitIn = -1f; atkTarget = null; queuedSwing = null; Blocking = false; blockUntil = 0f; }      // fgtCurType = fgt_none
+        if (playAnim && rig != null && Placed && rig.Play(value ? "Normal to fight" : "Fight to normal", false, true)) playing = "draw";
     }
 
     // ---- melee / pistol: block, hit reactions, gun
@@ -92,7 +98,9 @@ public partial class CharacterView : Node3D
     float queuedUntil;
     ulong swingStartMs; long swingExpectMs;
     static readonly bool FightLog = System.Environment.GetEnvironmentVariable("SEADOGS_FIGHTLOG") != null;
-    float fightLogT, dbgT;
+    float fightLogT, dbgT, brdLogT;
+    /// <summary>Env SEADOGS_BRDLOG=1: spawn positions / headings of every placed character and a per-second table (group, task, distance to the hero) - boarding fights.</summary>
+    static readonly bool BrdLog = System.Environment.GetEnvironmentVariable("SEADOGS_BRDLOG") != null;
     static readonly bool MeleeLog =System.Environment.GetEnvironmentVariable("SEADOGS_MELEELOG") != null;
     public enum Strike { Normal, Strong, Fast }
     float blockUntil, hitUntil, gunCooldown, shotIn = -1f;
@@ -399,6 +407,10 @@ public partial class CharacterView : Node3D
         t?.PlayReaction(false);
     }
     public Vector3 ScriptPos => new(x, y, z);
+    /// <summary>Whom this character is fighting right now (np_character GetAttackedCharacter): the target of the fight task, else null.</summary>
+    public CharacterView? FightTarget => task == Task.Fight ? target : null;
+    /// <summary>character.cpp IsSetBlade: a blade is equipped.</summary>
+    public bool HasBlade => !string.IsNullOrEmpty(Ent.Root.Find("equip.blade", false)?.Value);
     public bool IsAlive => task != Task.Dead && Ent.Root.Find("chr_ai.hp", false) is { } hp && Conv.ParseFloatPrefix(hp.Value) >= 1f;                // 0 = not reported yet, 1 = walking after the target, 2 = arrived (events FollowGo / FollowStay)
     string scriptAction = "";
     string playing = "";
@@ -492,12 +504,14 @@ void fragment() {
         Placed = true;
     }
 
-    void PlaceAtLocator(GmFile.Label l)
+    void PlaceAtLocator(GmFile.Label l, string grp = "", string loc = "")
     {
         x = l.M[12]; y = l.M[13]; z = l.M[14];
         ay = MathF.Atan2(l.M[8], l.M[10]);      // heading from the locator's z axis
+        float lx = x, lz = z;
         SnapToPatch();
         Apply();
+        if (BrdLog) GD.Print(FormattableString.Invariant($"[brd] f={Engine.GetProcessFrames()} place {Id} group={Ent.Root.Find("chr_ai.group", false)?.Value} at {grp}.{loc}: locator=({lx:0.00},{lz:0.00}) pos=({x:0.00},{z:0.00}) ay={ay:0.00} ({ay * 180f / MathF.PI:0}deg)"));
     }
 
     static float Angle(float dx, float dz) => MathF.Atan2(dx, dz);
@@ -831,7 +845,7 @@ void fragment() {
         }
     }
 
-    string TaskName => task switch
+    public string TaskName => task switch
     {
         Task.None => "None", Task.Stay => "Stay", Task.Goto => "Goto point", Task.Run => "Runto point", Task.Follow => "Follow character",
         Task.Fight => "Fight", Task.Escape => "Escape", _ => "Dead",
@@ -965,6 +979,7 @@ void fragment() {
         {
             path = patch.FindPath(x, z, y, gx, gz, gy);
             pathTimer = 0.8f; pathX = gx; pathZ = gz;
+            if (BrdLog && task == Task.Fight && path != null) GD.Print(FormattableString.Invariant($"[brd] path {Id} from ({x:0.0},{z:0.0}) to ({gx:0.0},{gz:0.0}): {string.Join(" ", path.Select(w => $"({w.x:0.0},{w.z:0.0})"))}"));
         }
         while (path != null && path.Count > 1 && (path[0].x - x) * (path[0].x - x) + (path[0].z - z) * (path[0].z - z) < 1.0f * 1.0f) path.RemoveAt(0);     // wider than the run turn radius (3.3 / 5.5 = 0.6 m), or the walker orbits the waypoint
         return path != null && path.Count > 0 ? path[0] : (gx, gz);
@@ -982,6 +997,13 @@ void fragment() {
     {
         if (!Placed || rig == null) return;
         if (FightLog && task == Task.Fight && (dbgT -= dt) <= 0f) { dbgT = 1f; GD.Print($"[npc] {Id} tick: task={task} inDialog={inDialog} jump={isJump} target={target?.Id} fightAllowed={fightAllowed} fightState={fightState}"); }
+        if (BrdLog && IsAlive && (brdLogT -= dt) <= 0f)
+        {
+            brdLogT = 1f;
+            var hero = All.Values.FirstOrDefault(c => c.IsPlayer);
+            float hd = hero == null ? -1f : MathF.Sqrt((hero.x - x) * (hero.x - x) + (hero.z - z) * (hero.z - z));
+            GD.Print(FormattableString.Invariant($"[brd] f={Engine.GetProcessFrames()} {Id} group={Ent.Root.Find("chr_ai.group", false)?.Value} task={task} anim={rig?.ActionName} pos=({x:0.0},{z:0.0}) ay={ay:0.00} hero_dist={hd:0.0} target={target?.Id}"));
+        }
         if (rig.Events.Count > 0) { var evs = rig.Events.ToArray(); rig.Events.Clear(); foreach (var e in evs) OnAnimEvent(e); }
         Detect(dt);
         UpdateEquipment();
@@ -1548,7 +1570,7 @@ void fragment() {
             {
                 var l = findLocator(S(1), S(2));
                 if (l == null) return V.Int(0);
-                PlaceAtLocator(l);
+                PlaceAtLocator(l, S(1), S(2));
                 return V.Int(1);
             }
             case 30331: Visible = false; return V.Int(1);                                  // EXIT_FROM_LOCATION
@@ -1591,7 +1613,7 @@ void fragment() {
                         if (inDialog) { dlgLogged = false; Blocking = false; blockUntil = 0f; }
                         return V.Int(1);
                     case "ChangeFightMode": fightMode = d.Length > 2 && Conv.ToInt(d[2]) != 0; return V.Int(1);
-                    case "SetFightMode": FightMode = d.Length > 2 && Conv.ToInt(d[2]) != 0; return V.Int(1);           // with the draw animation (location login, boarding)
+                    case "SetFightMode": SetFightModeTo(d.Length > 2 && Conv.ToInt(d[2]) != 0, false); return V.Int(1);           // no draw animation (boarding start, location load): the sword is in the hand at once
                     case "IsSetBalde": return V.Int(string.IsNullOrEmpty(Ent.Root.Find("equip.blade", false)?.Value) ? 0 : 1);
                     case "SetSex": case "SetFightWOWeapon": case "LockFightMode": return V.Int(1);
                     case "IsFightMode": return V.Int(fightMode ? 1 : 0);

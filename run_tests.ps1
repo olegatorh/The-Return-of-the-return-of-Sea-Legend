@@ -534,6 +534,16 @@ if ($Sea) {
                                                 '[sea] swap ships: Blaze <-> CapitanFF01', '[sea] CapitanFF01 is dead: the ship sinks', 'battle_interfacex1')
         Remove-Item Env:SEADOGS_DUELDIST
         Remove-Item Env:SEADOGS_PLAYERHP
+        # brdhunt: the boarding crews are enemies of each other for the whole deck (FightGroupsEx sets the hear radius to 40 000 000, characters_groups.cpp: hearing needs no view angle).
+        # 0.3 s after the enemy crew appears the hero's own crew is killed and the hero is put on the far locator rld.loc8 (env SEADOGS_BRDHUNT); the log line [brdcheck] counts the enemy
+        # sailors with task Stay 3 s later (must be 0: all 12 run at the hero at once) and the sailors swing at him later (NPC [swing] lines); the hero's sword is in the hand at once (SetFightMode
+        # has no draw animation), so the hero line of SEADOGS_BRDLOG never shows "Normal to fight"
+        $bh = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450',
+                '--sail=+1@700', '--seapos=-600,-101,4.71@720', '--ctl=BI_MapEnter@1000', '--ctl=BI_MapEnter@1100', '--mappos=-193,768,0@1200', '--act@1250',
+                '--seapos=-110,100,0@2400', '--duel@2450', '--sail=-1@2460', '--sail=-1@2470', '--call=LAi_SetImmortal(#Blaze,1)@2480', '--shot-frame=3700')
+        $env:SEADOGS_DUELDIST = '25'; $env:SEADOGS_PLAYERHP = '9000'; $env:SEADOGS_BRDCHECK = '3,6'; $env:SEADOGS_BRDHUNT = 'loc8'; $env:SEADOGS_MELEELOG = '1'; $env:SEADOGS_BRDLOG = '1'
+        $fail += Invoke-Godot 'brdhunt' $bh 500 @('[brdcheck] hunt: crew killed', '[brdcheck] t=3s enemies=12 stay=0', ' npc attack') @('Blaze group=player task=None anim=Normal to fight')
+        Remove-Item Env:SEADOGS_DUELDIST, Env:SEADOGS_PLAYERHP, Env:SEADOGS_BRDCHECK, Env:SEADOGS_BRDHUNT, Env:SEADOGS_MELEELOG, Env:SEADOGS_BRDLOG
         # ship rename on the ship screen (addon text input, INTERFACE/key_hook.c): click the name, erase it with Backspace (script events through
         # KEYCHOOSER/evntKeyChoose), type "Hawk" + 4 Ukrainian letters with real key presses (Ukrainian letters from the system layout), Enter -> SetShipName
         $uk = "Hawk $([char]0x0407)$([char]0x0436)$([char]0x0430)$([char]0x043A)"

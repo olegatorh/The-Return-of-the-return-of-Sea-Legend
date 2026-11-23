@@ -31,4 +31,4 @@ Moved out of `CLAUDE.md` (2026-11-09) to keep the entry point short. How to run 
 Sea test recipe (from a save made in the town port): `--ctl=Quick_Load@200 --call=initTutMainCharacterShip()@300 --call=SetPlayerShipLocation(184)@320 --goto=reload.reload1@400 --ctl=ChrAction@450`
 (184 = index of the port location in `Locations[]`); `run_tests.ps1 -Sea` does exactly this.
 
-Env vars: `SEADOGS_TRACE=Func1,Func2` (log script calls), `SEADOGS_MATLOG`, `SEADOGS_DETECTLOG`, `SEADOGS_RIGLOG`, `SEADOGS_SOUNDLOG`.
+Env vars: `SEADOGS_BRDLOG=1` (boarding: spawn locator/heading `[brd] place`, per-second group/task/distance table), `SEADOGS_BRDCHECK=3,6` (+ `SEADOGS_BRDHUNT=loc8`) `[brdcheck]` idle-enemy counts, `SEADOGS_OLDTARGET=1` (old look-only target rule), `SEADOGS_TRACE=Func1,Func2` (log script calls), `SEADOGS_MATLOG`, `SEADOGS_DETECTLOG`, `SEADOGS_RIGLOG`, `SEADOGS_SOUNDLOG`.
