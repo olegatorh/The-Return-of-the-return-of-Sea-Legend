@@ -329,6 +329,20 @@ public partial class CharacterView : Node3D
         HitFx.Show(this, damage, blocked, HpNow, Math.Max(1f, HpMax));
     }
 
+    /// <summary>Port aid: the health bar (current / maximum) over the target the hero is aiming a shot at, before the damage number of the shot.</summary>
+    public void ShowAim()
+    {
+        var l = new Label3D
+        {
+            Text = $"{Mathf.Max(0, Mathf.RoundToInt(HpNow))}/{Mathf.Max(1, Mathf.RoundToInt(HpMax))}", Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, PixelSize = 0.0022f, FontSize = 36,
+            OutlineSize = 6, NoDepthTest = true, Modulate = new Color(1f, 0.9f, 0.35f), OutlineModulate = new Color(0, 0, 0, 0.85f), Position = new Vector3(0, 2.1f, 0), RenderPriority = 5, OutlineRenderPriority = 4,
+        };
+        AddChild(l);
+        var tw = l.CreateTween();
+        tw.TweenProperty(l, "modulate:a", 0f, 0.35f).SetDelay(0.25f);
+        tw.TweenCallback(Callable.From(l.QueueFree));
+    }
+
     float hitGrace, reactLock;
     const float PoiseAfterStun = 0.6f;          // s an enemy cannot be stunned again after a hit reaction has ended
     void PlayReaction(bool blocked)
@@ -376,6 +390,7 @@ public partial class CharacterView : Node3D
             if (da < 0.45f) { bd = d2; best = c; }
         }
         shotTarget = best; shotIn = 0.25f; gunCooldown = 1.2f;
+        if (IsPlayer && best != null) best.ShowAim();                       // the target of the hero's shot shows its health bar at once (the owner: the one you shoot at is highlighted)
         if (best != null) ay = Angle(best.x - x, best.z - z);
         if (rig.Play("Shot", false, true)) playing = "Shot";
         return true;
@@ -403,7 +418,17 @@ public partial class CharacterView : Node3D
         float d = t == null ? 0f : MathF.Sqrt((t.x - x) * (t.x - x) + (t.z - z) * (t.z - z));
         Snd("pistol_shot");
         if (t == null) Snd("bullet_miss");
+        float hpBefore = t?.HpNow ?? 0f;
         it.FireEvent("Location_CharacterFire", new List<V> { V.A(Ent.Root), V.A(t?.Ent.Root), V.Float(Math.Clamp(1f - d / 24f, 0f, 1f)), V.Int(t != null ? 1 : 0) });
+        if (t != null)
+        {
+            // the same feedback as a blow (ApplyStrike): the victim's health bar with the damage number for the hero's shots, the hero's hurt reaction for the shots at him
+            float taken = Math.Max(0f, hpBefore - t.HpNow);
+            t.damageTaken += taken;
+            if (IsPlayer) t.ShowHit(taken, false);
+            else if (t.IsPlayer) t.OnHeroHurt?.Invoke(taken, false);
+            if (MeleeLog) GD.Print(FormattableString.Invariant($"[shot] {Id} -> {t.Id}: dist {d:0.0} m, hp {hpBefore:0.#} -> {t.HpNow:0.#}"));
+        }
         t?.PlayReaction(false);
     }
     public Vector3 ScriptPos => new(x, y, z);

@@ -107,7 +107,7 @@ public partial class Main : Node
     readonly List<int> seaDuels = new();                      // test hook --duel@N
     int actRetryUntil;
     readonly List<(int, string)> showHits = new();
-    readonly List<int> swings = new(), swingsAny = new();
+    readonly List<int> swings = new(), swingsAny = new(), shoots = new();
     readonly List<(int frame, float x, float z, float ay)> mapTeleports = new();      // test hook --mappos=x,z,ay@N: place the WORLD MAP ship once the map is built (retries every 10 frames)
     readonly List<(int frame, float dx, float dz)> mapStorms = new();   // test hook --mapstorm=dx,dz@N: a world-map storm placed at the ship + (dx, dz) (retries every 10 frames until the map is built)
     readonly List<int> mapMeets = new();                      // test hook --mapmeet@N: the world-map ship is put next to the first encounter ship
@@ -165,6 +165,7 @@ public partial class Main : Node
             else if (a.StartsWith("--duel@")) seaDuels.Add(int.Parse(a.Substring(7)));
             else if (a.StartsWith("--fire@")) seaFires.Add(int.Parse(a.Substring(7)));
             else if (a.StartsWith("--fortkill@")) fortKills.Add(int.Parse(a.Substring(11)));
+            else if (a.StartsWith("--shoot@")) shoots.Add(int.Parse(a.Substring(8)));       // test hook: the hero fires his pistol (ChrFire)
             else if (a.StartsWith("--swingany@")) swingsAny.Add(int.Parse(a.Substring(11)));       // test hook: the hero swings at once, with or without an enemy in front (a click at a neutral guard)
             else if (a.StartsWith("--swing@")) swings.Add(int.Parse(a.Substring(8)));       // test hook: the hero strikes the nearest person (a quick click of the left button)
             else if (a.StartsWith("--animals@")) animalsAt = int.Parse(a.Substring(10));
@@ -1237,6 +1238,7 @@ public partial class Main : Node
         foreach (var (f, dir) in sails) if (f == frames) sea.SailKey(dir);
         foreach (var (f, what) in rigTests) if (f == frames) sea.RigTest(what);
         foreach (var f in seaActions.ToArray()) if (f == frames) SeaAction();
+        if (shoots.Contains(frames) && characters.Values.FirstOrDefault(c => c.IsPlayer) is { } shp) { if (!shp.FightMode) shp.ToggleFightMode(); GD.Print($"[melee] frame {frames}: pistol shot -> {shp.TryFire()}"); }
         if (swingsAny.Contains(frames) && characters.Values.FirstOrDefault(c => c.IsPlayer) is { } swa) { if (!swa.FightMode) swa.ToggleFightMode(); GD.Print($"[melee] frame {frames}: attack pressed (any)"); swa.StartSwing(swa.NearestInFront(2.64f), CharacterView.Strike.Normal); }
         if (swings.Contains(frames) && characters.Values.FirstOrDefault(c => c.IsPlayer) is { } swp && swp.NearestInFront(2.64f) is { } swe) { if (!swp.FightMode) swp.ToggleFightMode(); GD.Print($"[melee] frame {frames}: attack pressed"); swp.StartSwing(swe, CharacterView.Strike.Normal); }
         if (animalsAt == frames && animalsView != null)
