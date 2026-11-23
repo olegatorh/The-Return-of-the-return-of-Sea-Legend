@@ -107,7 +107,7 @@ public partial class Main : Node
     readonly List<int> seaDuels = new();                      // test hook --duel@N
     int actRetryUntil;
     readonly List<(int, string)> showHits = new();
-    readonly List<int> swings = new();
+    readonly List<int> swings = new(), swingsAny = new();
     readonly List<(int frame, float x, float z, float ay)> mapTeleports = new();      // test hook --mappos=x,z,ay@N: place the WORLD MAP ship once the map is built (retries every 10 frames)
     readonly List<(int frame, float dx, float dz)> mapStorms = new();   // test hook --mapstorm=dx,dz@N: a world-map storm placed at the ship + (dx, dz) (retries every 10 frames until the map is built)
     readonly List<int> mapMeets = new();                      // test hook --mapmeet@N: the world-map ship is put next to the first encounter ship
@@ -161,6 +161,7 @@ public partial class Main : Node
             else if (a.StartsWith("--duel@")) seaDuels.Add(int.Parse(a.Substring(7)));
             else if (a.StartsWith("--fire@")) seaFires.Add(int.Parse(a.Substring(7)));
             else if (a.StartsWith("--fortkill@")) fortKills.Add(int.Parse(a.Substring(11)));
+            else if (a.StartsWith("--swingany@")) swingsAny.Add(int.Parse(a.Substring(11)));       // test hook: the hero swings at once, with or without an enemy in front (a click at a neutral guard)
             else if (a.StartsWith("--swing@")) swings.Add(int.Parse(a.Substring(8)));       // test hook: the hero strikes the nearest person (a quick click of the left button)
             else if (a.StartsWith("--animals@")) animalsAt = int.Parse(a.Substring(10));
             else if (a.StartsWith("--act@")) { int fr = int.Parse(a.Substring(6)); seaActions.Add(fr); actRetryUntil = Math.Max(actRetryUntil, fr + 400); }
@@ -1199,7 +1200,7 @@ public partial class Main : Node
         frames++;
 
         foreach (var (f, id0) in showHits) if (f == frames) { var ip = id0.Split(':'); float dmg = ip.Length > 1 ? float.Parse(ip[1], System.Globalization.CultureInfo.InvariantCulture) : 4f; if (characters.Values.FirstOrDefault(c => !c.IsPlayer && (c.Ent.Root.Get("id")?.Value ?? "") == ip[0]) is { } hn) { hn.Ent.Root.GetOrCreate("chr_ai.hp").Value = Math.Max(0f, hn.HpNow - dmg).ToString(System.Globalization.CultureInfo.InvariantCulture); hn.ShowHit(dmg, dmg <= 0f); } }
-        foreach (var (f, id0) in brings) if (f == frames) { var ip = id0.Split(':'); string id = ip[0]; float bdist = ip.Length > 1 ? float.Parse(ip[1], System.Globalization.CultureInfo.InvariantCulture) : 1.6f; if (characters.Values.FirstOrDefault(c => c.IsPlayer) is { } bp && characters.Values.FirstOrDefault(c => !c.IsPlayer && (c.Ent.Root.Get("id")?.Value ?? "") == id) is { } bn) bn.PlaceNear(bp, bdist); }       // --bring=Id@N or Id:metres@N
+        foreach (var (f, id0) in brings) if (f == frames) { var ip = id0.Split(':'); string id = ip[0]; float bdist = ip.Length > 1 ? float.Parse(ip[1], System.Globalization.CultureInfo.InvariantCulture) : 1.6f; if (characters.Values.FirstOrDefault(c => c.IsPlayer) is { } bp && characters.Values.FirstOrDefault(c => !c.IsPlayer && ((c.Ent.Root.Get("id")?.Value ?? "").Replace('_', ' ').Equals(id, StringComparison.OrdinalIgnoreCase))) is { } bn) bn.PlaceNear(bp, bdist); }       // --bring=Id@N or Id:metres@N
         foreach (var (f, n) in clicks) if (f == frames) view?.Click(n);
         foreach (var (f, n) in mouseClicks) if (f == frames) view?.MouseClick(n);
         foreach (var (f, k, v) in sets) if (f == frames) host.It.SetGlobal(ResolveCharIdx(k), v);
@@ -1231,6 +1232,7 @@ public partial class Main : Node
         foreach (var (f, dir) in sails) if (f == frames) sea.SailKey(dir);
         foreach (var (f, what) in rigTests) if (f == frames) sea.RigTest(what);
         foreach (var f in seaActions.ToArray()) if (f == frames) SeaAction();
+        if (swingsAny.Contains(frames) && characters.Values.FirstOrDefault(c => c.IsPlayer) is { } swa) { if (!swa.FightMode) swa.ToggleFightMode(); GD.Print($"[melee] frame {frames}: attack pressed (any)"); swa.StartSwing(swa.NearestInFront(2.64f), CharacterView.Strike.Normal); }
         if (swings.Contains(frames) && characters.Values.FirstOrDefault(c => c.IsPlayer) is { } swp && swp.NearestInFront(2.64f) is { } swe) { if (!swp.FightMode) swp.ToggleFightMode(); GD.Print($"[melee] frame {frames}: attack pressed"); swp.StartSwing(swe, CharacterView.Strike.Normal); }
         if (animalsAt == frames && animalsView != null)
         {

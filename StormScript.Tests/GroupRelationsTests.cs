@@ -14,6 +14,18 @@ public class GroupRelationsTests
         Assert.Equal("neitral", r.Relation("a", "b"));
     }
 
+    /// <summary>characters_groups.cpp: every relation starts with actState = enemy, so a blow at a neutral group (MsgAttack, alarm 1 >= AlarmMax) turns it hostile even when no SetAlarmReaction was made.</summary>
+    [Fact]
+    public void AttackOnNeutralGroupMakesItEnemyByDefault()
+    {
+        var r = new GroupRelations();
+        r.SetRelation("player", "guards", "neitral");
+        Assert.Equal("neitral", r.Relation("player", "guards"));
+        r.Attack("player", "guards");
+        Assert.Equal("enemy", r.Relation("player", "guards"));
+        Assert.Equal("enemy", r.Relation("guards", "player"));
+    }
+
     [Fact]
     public void RelationIsSymmetricAndCaseInsensitive()
     {

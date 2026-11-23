@@ -123,6 +123,7 @@ public static class GroupsState
                 return V.Int(d.Length > 2 && d[1].Attr is { } c2 && d[2].Attr is { } t2 && (Enemy(c2, t2) || IsRemembered(c2, t2)) ? 1 : 0);
             case "Attack":                                                  // group of the attacker, group of the victim: raise the alarm
                 R.Attack(S(1), S(2));
+                if (System.Environment.GetEnvironmentVariable("SEADOGS_GRPLOG") != null) GD.Print($"[grp] Attack {S(1)} -> {S(2)}: relation now {R.Relation(S(1), S(2))}");
                 return V.Int(1);
             case "AddTarget":                                               // victim, attacker, seconds to remember
                 if (d.Length > 3 && d[1].Attr is { } v && d[2].Attr is { } at) R.AddTarget(IndexOf(v), IndexOf(at), F(3));

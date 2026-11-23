@@ -1335,7 +1335,9 @@ void fragment() {
         float sx = MathF.Sin(swingAy), cz = MathF.Cos(swingAy);
         foreach (var c in All.Values)
         {
-            if (ReferenceEquals(c, this) || !c.Placed || !c.IsAlive || !GroupsState.AreEnemies(Ent.Root, c.Ent.Root)) continue;
+            // the original hits EVERY living character in the cone, enemy or not (Supervisor::FindCharacters has no relation filter); the script then raises the group alarm (LAi_group_Attack)
+            // - that is how a blow at a neutral guard or citizen turns his whole group against the hero. The hero's blows follow that; the NPCs' blows keep to their enemies (no friendly fire in crowds).
+            if (ReferenceEquals(c, this) || !c.Placed || !c.IsAlive || (!IsPlayer && !GroupsState.AreEnemies(Ent.Root, c.Ent.Root))) continue;
             float dx = c.x - x, dz = c.z - z, d2 = dx * dx + dz * dz;
             if (d2 >= 2.4f * 2.4f || MathF.Abs(c.y - y) > CharHeight) continue;
             float ca = d2 > 1e-4f ? (sx * dx + cz * dz) / MathF.Sqrt(d2) : 1f;

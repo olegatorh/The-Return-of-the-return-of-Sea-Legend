@@ -65,6 +65,8 @@ public sealed class GroupRelations
         {
             if (reaction.TryGetValue(k1, out var r1)) return r1.act;
             if (reaction.TryGetValue(k2, out var r2)) return r2.act;
+            // characters_groups.cpp: every relation starts with actState = rs_enemy - with no SetAlarmReaction an ACTIVE alarm (>= AlarmMax) makes the groups enemies
+            if (active.Contains(k1) || active.Contains(k2)) return "enemy";
         }
         if (relation.TryGetValue(k1, out var a)) return a;
         if (relation.TryGetValue(k2, out var b)) return b;

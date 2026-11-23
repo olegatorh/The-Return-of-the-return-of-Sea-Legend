@@ -364,6 +364,12 @@ if ($Sea) {
                 '--call=LAi_SetHP(#Jakob+Nickerson,300,300)@432', '--call=LAi_SetHP(#Gilles+Roche,300,300)@432', '--call=LAi_SetHP(#Natan+Bueno,300,300)@432',
                 '--bring=Jakob_Nickerson:4@440', '--bring=Gilles_Roche:5.5@441', '--bring=Natan_Bueno:7@442', '--key=E@460')
         $fail += Invoke-Godot 'crowdfight' ($cfBase + @('--shot-frame=2000')) 300 @('[swing] ')
+        # the hero's blow lands on a NEUTRAL guard (Supervisor::FindCharacters has no relation filter), the script raises the group alarm (LAi_group_Attack) and the alarm turns the groups into enemies
+        # (characters_groups.cpp: actState defaults to enemy): the other soldiers of the town join the fight and wound the hero. Oxbay_town, the soldier Ox_Soldier_3 is put in front of the hero.
+        $env:SEADOGS_GRPLOG = '1'; $env:SEADOGS_MELEELOG = '1'
+        $ga = @('--ctl=Quick_Load@200', '--call=DoReloadCharacterToLocation(Oxbay_town,reload,reload1)@400', '--key=E@700', '--bring=Ox_Soldier_3:1.6@760') + (800..1500 | Where-Object { $_ % 15 -eq 0 } | ForEach-Object { "--swingany@$_" }) + @('--shot-frame=1700')
+        $fail += Invoke-Godot 'guardalarm' $ga 300 @('[grp] Attack player -> ENGLAND_SOLDIERS: relation now enemy', '[melee] Blaze -> Ox_', 'the hero was hit by Ox_')
+        Remove-Item Env:SEADOGS_GRPLOG
         if (Test-Path "$root\game\smoke_crowdfight.log") {
             $sw = Select-String -Path "$root\game\smoke_crowdfight.log" -Pattern '^\[swing\] t=(\d+) (.+?) npc ' | ForEach-Object { [pscustomobject]@{ t = [int]$_.Matches[0].Groups[1].Value; id = $_.Matches[0].Groups[2].Value } }
             $first = $sw | Group-Object id | ForEach-Object { [pscustomobject]@{ id = $_.Name; t = $_.Group[0].t } }
