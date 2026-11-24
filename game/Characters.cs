@@ -590,6 +590,20 @@ void fragment() {
     }
     static readonly bool NoFairSpawn = System.Environment.GetEnvironmentVariable("SEADOGS_NOFAIRSPAWN") != null;
 
+    /// <summary>Boarding log helper: the nearest living enemy (by the group relations) and his distance.</summary>
+    CharacterView? NearestFoe(out float dist)
+    {
+        CharacterView? best = null; float bd = float.MaxValue;
+        foreach (var c in All.Values)
+        {
+            if (ReferenceEquals(c, this) || !c.Placed || !c.IsAlive || !GroupsState.AreEnemies(Ent.Root, c.Ent.Root)) continue;
+            float d2 = (c.x - x) * (c.x - x) + (c.z - z) * (c.z - z);
+            if (d2 < bd) { bd = d2; best = c; }
+        }
+        dist = best == null ? -1f : MathF.Sqrt(bd);
+        return best;
+    }
+
     static float Angle(float dx, float dz) => MathF.Atan2(dx, dz);
 
     public string DebugState() => $"{Ent.Root.Get("id")?.Value} idx={Ent.Root.Get("index")?.Value} class={Ent.Class} placed={Placed} inDialog={inDialog} task={task} pos=({x:0.0},{y:0.0},{z:0.0}) target={target?.Ent.Root.Get("id")?.Value} anim={rig?.ActionName} hp={Ent.Root.Find("chr_ai.hp", false)?.Value}";
@@ -870,6 +884,7 @@ void fragment() {
     }
 
     static float pushAng;
+    static readonly bool BoardingNoStop = System.Environment.GetEnvironmentVariable("SEADOGS_BRDSTOP") == null;      // SEADOGS_BRDSTOP=1: the original stops in the crowd
 
     /// <summary>Supervisor::Update after the moves: characters closer than the mean of their radii are pushed apart (the one that stands still gives way),
     /// then the patch is asked again; a character that keeps colliding raises Location_CharacterColThreshold (AICharacter::Update).</summary>
@@ -878,6 +893,7 @@ void fragment() {
         if (dt <= 0f) return;
         var live = list.Where(c => c.Placed && c.Visible && c.rig != null && c.task != Task.Dead && c.IsAlive).ToList();
         var before = live.ToDictionary(c => c, c => (c.x, c.z));
+        bool inBoarding = live.Any(c => c.IsPlayer && (c.Ent.Root.Find("location", false)?.Value ?? "").StartsWith("BOARDING_", StringComparison.OrdinalIgnoreCase));
         foreach (var c in live) c.isCollision = false;
         for (int i = 0; i < live.Count - 1; i++)
             for (int j = i + 1; j < live.Count; j++)
@@ -913,6 +929,9 @@ void fragment() {
                 if (c.collisionValue > 1f)
                 {
                     c.collisionValue = 0.8f;
+                    // Port rule (owner: in boarding fights the sailors stand and wait): the script answers this event with LAi_tmpl_fight_Stop (stay 1-4 s, no new stop for 5-15 s) - in a crowd on a deck
+                    // that stood a third of the enemies still 4-13 m from the hero. A fighter on the way to his enemy in a boarding location is not stopped: the push of the crowd moves him on.
+                    if (BoardingNoStop && c.task == Task.Fight && inBoarding) continue;
                     StatColThreshold++;
                     c.it.FireEvent("Location_CharacterColThreshold", new List<V> { V.Str(c.TaskName), V.A(c.Ent.Root) });
                 }
@@ -1078,7 +1097,7 @@ void fragment() {
             brdLogT = 1f;
             var hero = All.Values.FirstOrDefault(c => c.IsPlayer);
             float hd = hero == null ? -1f : MathF.Sqrt((hero.x - x) * (hero.x - x) + (hero.z - z) * (hero.z - z));
-            GD.Print(FormattableString.Invariant($"[brd] f={Engine.GetProcessFrames()} {Id} group={Ent.Root.Find("chr_ai.group", false)?.Value} task={task} anim={rig?.ActionName} pos=({x:0.0},{z:0.0}) ay={ay:0.00} hero_dist={hd:0.0} target={target?.Id}"));
+            GD.Print(FormattableString.Invariant($"[brd] f={Engine.GetProcessFrames()} {Id} group={Ent.Root.Find("chr_ai.group", false)?.Value} task={task} anim={rig?.ActionName} pos=({x:0.0},{z:0.0}) ay={ay:0.00} hero_dist={hd:0.0} target={target?.Id} fs={fightState} atk={atkHitIn:0.00}/{atkCooldown:0.00} foe={NearestFoe(out float fd)?.Id}:{fd:0.0}"));
         }
         if (rig.Events.Count > 0) { var evs = rig.Events.ToArray(); rig.Events.Clear(); foreach (var e in evs) OnAnimEvent(e); }
         Detect(dt);
