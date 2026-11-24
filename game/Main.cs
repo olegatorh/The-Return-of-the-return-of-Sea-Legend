@@ -600,6 +600,7 @@ public partial class Main : Node
             if (ctl != null) host.It.FireEvent("Control Activation", new List<V> { V.Str(ctl) });
             if (Keys.Is(ck, "SeaAction") && locations.Count > 0) LandAction();          // BIFastCommand
         }
+        if (e is InputEventKey { Pressed: true, Echo: false } xk && Keys.Is(xk, "SeaSpeed10") && sea.Active && locations.Count == 0 && dialogView == null && !UiOpen) Ctl.ToggleSpeed10();       // x10 time at sea (fixed key X)
         if (e is InputEventKey { Pressed: true, Echo: false } sk && (Keys.Is(sk, "SeaSailUp") || Keys.Is(sk, "SeaSailDown")) && sea.Active && locations.Count == 0 && dialogView == null && !UiOpen)
             sea.SailKey(Keys.Is(sk, "SeaSailUp") ? 1 : -1);
         if (e is InputEventKey { Pressed: true, Echo: false } mk && worldMap.Active && locations.Count == 0 && dialogView == null && !UiOpen)
@@ -1175,7 +1176,6 @@ public partial class Main : Node
         }
         Ctl.PatchKeyImages(frames);
         Ctl.PurgePortControls(Engine.GetFramesDrawn());
-        Ctl.EnsureSpeedControl(Engine.GetFramesDrawn());
         Ctl.Frame(() => true);           // the control service: raises Control Activation / Deactivation for the controls the window does not route itself
         UpdateWorld((float)delta);
         RaiseCameraPosAng();

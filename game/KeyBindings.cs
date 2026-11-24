@@ -39,7 +39,7 @@ public static class Keys
         new("QuickSave", "Швидке збереження", Key.F4, "Quick_Save"), new("QuickLoad", "Швидке завантаження", Key.F6, "Quick_Load"),
         new("Interface", "Екран персонажа / інтерфейс", Key.F2, "Interface"), new("MainMenu", "Головне меню", Key.F1, "MainMenu"),
         new("MainEsc", "Головне меню (Esc)", Key.Escape, "MainMenuDouble"),
-        new("NameTags", "Імена над персонажами (налагодження)", Key.F3, null), new("MapWait", "Карта: очікування", Key.B, null),
+        new("NameTags", "Імена над персонажами (налагодження)", Key.F3, null), new("SeaSpeed10", "Прискорення часу ×10 (море)", Key.X, null), new("MapWait", "Карта: очікування", Key.B, null),
         new("FlyCam", "Вільна камера (налагодження)", Key.F9, null), new("BugReport", "Звіт про помилку (знімок + лог + стан)", Key.F8, null),
     };
 
