@@ -543,6 +543,13 @@ if ($Sea) {
                 '--seapos=-110,100,0@2400', '--duel@2450', '--sail=-1@2460', '--sail=-1@2470', '--call=LAi_SetImmortal(#Blaze,1)@2480', '--shot-frame=3700')
         $env:SEADOGS_DUELDIST = '25'; $env:SEADOGS_PLAYERHP = '9000'; $env:SEADOGS_BRDCHECK = '3,6'; $env:SEADOGS_BRDHUNT = 'loc8'; $env:SEADOGS_MELEELOG = '1'; $env:SEADOGS_BRDLOG = '1'
         $fail += Invoke-Godot 'brdhunt' $bh 500 @('[brdcheck] hunt: crew killed', '[brdcheck] t=3s enemies=12 stay=0', ' npc attack') @('Blaze group=player task=None anim=Normal to fight')
+        # fair start in a boarding cabin (owner's report: the hero was spawned with an enemy at his back and died at once): in BOARDING_C_T4 (enemy point 3.5 m behind the script's spot rld.loc0)
+        # the hero is moved to a spot with no enemy outside his front 60 degrees (exposure 0.0) and faces the nearest enemy; in a deck location (enemies 15 m away) nothing changes
+        $env:SEADOGS_BRDLOG = '1'
+        $fs = @('--ctl=Quick_Load@200', '--call=DoReloadCharacterToLocation(BOARDING_C_T4,rld,loc0)@400', '--shot-frame=600')
+        $fail += Invoke-Godot 'fairspawn' $fs 300 @('[brd] fair spawn BOARDING_C_T4: exposure 0.8 -> 0.0')
+        $fs2 = @('--ctl=Quick_Load@200', '--call=DoReloadCharacterToLocation(BOARDING_U_CS_T8,rld,loc0)@400', '--shot-frame=600')
+        $fail += Invoke-Godot 'fairspawn_deck' $fs2 300 @('[brd] enemy spawn points of BOARDING_U_CS_T8') @('fair spawn BOARDING_U_CS_T8')
         Remove-Item Env:SEADOGS_DUELDIST, Env:SEADOGS_PLAYERHP, Env:SEADOGS_BRDCHECK, Env:SEADOGS_BRDHUNT, Env:SEADOGS_MELEELOG, Env:SEADOGS_BRDLOG
         # ship rename on the ship screen (addon text input, INTERFACE/key_hook.c): click the name, erase it with Backspace (script events through
         # KEYCHOOSER/evntKeyChoose), type "Hawk" + 4 Ukrainian letters with real key presses (Ukrainian letters from the system layout), Enter -> SetShipName

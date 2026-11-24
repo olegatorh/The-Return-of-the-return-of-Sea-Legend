@@ -533,11 +533,62 @@ void fragment() {
     {
         x = l.M[12]; y = l.M[13]; z = l.M[14];
         ay = MathF.Atan2(l.M[8], l.M[10]);      // heading from the locator's z axis
+        FairBoardingSpawn(grp);
         float lx = x, lz = z;
         SnapToPatch();
         Apply();
         if (BrdLog) GD.Print(FormattableString.Invariant($"[brd] f={Engine.GetProcessFrames()} place {Id} group={Ent.Root.Find("chr_ai.group", false)?.Value} at {grp}.{loc}: locator=({lx:0.00},{lz:0.00}) pos=({x:0.00},{z:0.00}) ay={ay:0.00} ({ay * 180f / MathF.PI:0}deg)"));
     }
+
+    /// <summary>
+    /// Port rule (owner's decision): the hero of a boarding fight must not start between the enemies or with his back to them. The scripts put the enemy crew on rld.alocN and the hero on
+    /// the locator the boarding code picks; in the small cabins that put the hero a few metres from an enemy with another at his back, and he died at once. When any enemy spawn point
+    /// is closer than 4.5 m, the hero starts on the free locator rld.locN that is farthest from all the enemy points (the edge of the room) and faces the enemies.
+    /// </summary>
+    void FairBoardingSpawn(string grp)
+    {
+        if (!IsPlayer || !grp.Equals("rld", StringComparison.OrdinalIgnoreCase) || NoFairSpawn) return;
+        string locId = Ent.Root.Find("location", false)?.Value ?? "";
+        if (!locId.StartsWith("BOARDING_", StringComparison.OrdinalIgnoreCase)) return;
+        var foes = new List<(float x, float z)>();
+        for (int i = 0; i < 16; i++) if (findLocator("rld", "aloc" + i) is { } a) foes.Add((a.M[12], a.M[14]));
+        if (BrdLog) GD.Print("[brd] enemy spawn points of " + locId + ": " + string.Join(" ", foes.Select((f, i) => FormattableString.Invariant($"({f.x:0.0},{f.z:0.0})"))) + FormattableString.Invariant($"; the hero starts at ({x:0.0},{z:0.0}) ay {ay * 57.3f:0}"));
+        if (foes.Count < 2) return;
+        // the starting spots: the crew locators rld.locN and the door of the room (reload.reloadN) a metre inside
+        var spots = new List<(string name, float x, float z)> { ("start", x, z) };
+        for (int i = 0; i < 16; i++) if (findLocator("rld", "loc" + i) is { } c) spots.Add(("loc" + i, c.M[12], c.M[14]));
+        float cx = foes.Average(f => f.x), cz = foes.Average(f => f.z);
+        // exposure of a spot: the hero faces the nearest enemy; every OTHER enemy within 6 m that is outside his front 60 degrees (cos of the angle to his heading < 0.5) counts, the nearer
+        // and the more behind the worse. 0 = all the enemies in front of him.
+        (float exposure, float face) Eval(float px, float pz)
+        {
+            var near = foes.OrderBy(f => (f.x - px) * (f.x - px) + (f.z - pz) * (f.z - pz)).First();
+            float face = Angle(near.x - px, near.z - pz), hx = MathF.Sin(face), hz = MathF.Cos(face), e = 0f;
+            foreach (var f in foes)
+            {
+                if (f == near) continue;
+                float dx = f.x - px, dz = f.z - pz, d = MathF.Sqrt(dx * dx + dz * dz);
+                if (d > 6f || d < 0.01f) continue;
+                float cs = (dx * hx + dz * hz) / d;
+                if (cs < 0.5f) e += (0.5f - cs) * (6f - d);
+            }
+            return (e, face);
+        }
+        var cur = Eval(x, z);
+        if (cur.exposure < 0.5f) return;                          // nobody at his back: the script's spot is fair
+        string pick = "start"; float bestE = cur.exposure, bestFace = cur.face, bx = x, bz = z;
+        foreach (var sp in spots)
+        {
+            var ev = Eval(sp.x, sp.z);
+            // among equally exposed spots the one farther from the centre of the enemies (the edge of the room) wins
+            float score = ev.exposure - 0.02f * MathF.Sqrt((sp.x - cx) * (sp.x - cx) + (sp.z - cz) * (sp.z - cz));
+            if (score < bestE - 0.02f * 0f && ev.exposure < bestE) { bestE = ev.exposure; bestFace = ev.face; bx = sp.x; bz = sp.z; pick = sp.name; }
+        }
+        float oldAy = ay;
+        x = bx; z = bz; ay = bestFace;
+        if (BrdLog) GD.Print(FormattableString.Invariant($"[brd] fair spawn {locId}: exposure {cur.exposure:0.0} -> {bestE:0.0} at {pick} ({x:0.0},{z:0.0}), facing the nearest enemy (ay {oldAy * 57.3f:0} -> {ay * 57.3f:0} deg)"));
+    }
+    static readonly bool NoFairSpawn = System.Environment.GetEnvironmentVariable("SEADOGS_NOFAIRSPAWN") != null;
 
     static float Angle(float dx, float dz) => MathF.Atan2(dx, dz);
 
