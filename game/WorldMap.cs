@@ -197,6 +197,7 @@ public partial class WorldMapView : Node3D
         PublishShip(true);
         HookWindows();
         HookStormAttrs();          // a new map has no storms yet (the attributes outlive the entity)
+        ResetEncounters();         // ... and no ships yet
         if (land != null && land.IsLand(shipX, shipZ)) { var (sx, sz) = land.NearestSea(shipX, shipZ); shipX = sx; shipZ = sz; }       // a spawn point on a coast cell: back into the water
         if (land != null && land.LandAhead(shipX, shipZ, shipAy, 12f))          // leaving an island the bow may point at the coast: turn it to the nearest open water
         {

@@ -79,6 +79,26 @@ public partial class WorldMapView
         Root!.GetOrCreate("encounter").GetOrCreate("cur").OnWrite = _ => PublishCurrent();
     }
 
+    /// <summary>worldMap.encounter.num = the ships that exist. The original writes it from its ship list every frame (WorldMap::Execute): the attributes outlive the
+    /// map entity and go into the save, and the script creates ships only while num is below 5 (wdmShipEncounter), so an old 5 would stop all new ships for good.</summary>
+    void PublishEncounterCount()
+    {
+        if (Root == null) return;
+        var num = Root.GetOrCreate("encounter").GetOrCreate("num");
+        string n = encs.Count.ToString();
+        if (num.Value != n) num.Value = n;
+    }
+
+    /// <summary>A map that has just been built has no ships: reset the counter and free the script's MapEncounters slots. On a fresh map wdmCreateMap frees them itself;
+    /// after loading a save made on the map it keeps them (the original restores its ships from worldMap.encounters, the port does not), and nothing would free them.</summary>
+    void ResetEncounters()
+    {
+        string old = Root!.Find("encounter.num", false)?.Value ?? "0";
+        if (old != "0" && old != "") GD.Print($"[map] new map: dropping the old ship counter {old} (no ships exist yet)");
+        PublishEncounterCount();
+        it.CallTop("ReleaseMapEncounters");
+    }
+
     /// <summary>The script wrote encounter.cur: fill the read-only fields of that ship.</summary>
     void PublishCurrent()
     {
@@ -125,7 +145,7 @@ public partial class WorldMapView
             Life = life >= 0f ? life : 60f + (float)Rng.NextDouble() * 120f,        // WDM_ENEMYSHIP_MINTIME..MAXTIME
         };
         encs.Add(e); encCreated++;
-        Root!.GetOrCreate("encounter").GetOrCreate("num").Value = encs.Count.ToString();
+        PublishEncounterCount();
         return e;
     }
 
@@ -239,7 +259,7 @@ public partial class WorldMapView
     {
         foreach (var e in encs) { e.Node.QueueFree(); if (notify) it.FireEvent("WorldMap_DeleteShipEncounter", new List<V> { V.Int(e.Type) }); }
         encs.Clear(); nearShip = null;
-        if (Root != null) Root.GetOrCreate("encounter").GetOrCreate("num").Value = "0";
+        PublishEncounterCount();
     }
 
     void RemoveEnc(Enc e, string why)
@@ -249,7 +269,7 @@ public partial class WorldMapView
         if (MapLog) GD.Print($"[map] enc#{encs.IndexOf(e)} -{e.Kind} type {e.Type}: {why} at ({e.X:0},{e.Z:0}) after {e.Age:0.0} s, travelled {MathF.Sqrt((e.X - e.StartX) * (e.X - e.StartX) + (e.Z - e.StartZ) * (e.Z - e.StartZ)):0} units from {e.From} {(e.To.Length > 0 ? "to " + e.To : "")}");
         if (nearShip == e) nearShip = null;
         e.Node.QueueFree(); encs.Remove(e);
-        Root!.GetOrCreate("encounter").GetOrCreate("num").Value = encs.Count.ToString();
+        PublishEncounterCount();
         it.FireEvent("WorldMap_DeleteShipEncounter", new List<V> { V.Int(e.Type) });
     }
 
@@ -341,6 +361,7 @@ public partial class WorldMapView
     void TickEncounters(float dt)
     {
         if (!encHooked) HookEncounterAttrs();
+        PublishEncounterCount();
         float viewMin = F(Root, "enemyshipViewDistMin", 20f), viewMax = F(Root, "enemyshipViewDistMax", 50f), kill = NoKill ? 1e9f : F(Root, "enemyshipDistKill", 100f);
         foreach (var e in encs.ToList())
         {
