@@ -883,6 +883,8 @@ void fragment() {
         kSpd = l < 0.7f ? likeKSpd * l / 0.7f : likeKSpd;
     }
 
+    static bool SameSide(CharacterView a, CharacterView b)
+        => string.Equals(a.Ent.Root.Find("chr_ai.group", false)?.Value, b.Ent.Root.Find("chr_ai.group", false)?.Value, StringComparison.OrdinalIgnoreCase);
     static float pushAng;
     static readonly bool BoardingNoStop = System.Environment.GetEnvironmentVariable("SEADOGS_BRDSTOP") == null;      // SEADOGS_BRDSTOP=1: the original stops in the crowd
 
@@ -900,6 +902,9 @@ void fragment() {
             {
                 var ci = live[i]; var cj = live[j];
                 float r = ci.Radius + cj.Radius;
+                // port rule (owner: the sailors queue behind each other in boarding): two fighters of the SAME side in a boarding location only keep the normal body distance (0.7 m, not the fight
+                // distance of 1.5 m), so the ones behind can slip past the man in front to the enemy instead of waiting until he falls
+                if (inBoarding && ci.fightMode && cj.fightMode && SameSide(ci, cj)) r = RadiusNormal * 2f;
                 float dx = ci.x - cj.x, dz = ci.z - cj.z, d = dx * dx + dz * dz;
                 if (d > r * r * 4f) continue;
                 if (cj.y > ci.y + CharHeight || ci.y > cj.y + CharHeight) continue;
@@ -1041,6 +1046,18 @@ void fragment() {
         FollowForce(fx, fz);
     }
 
+    float calmT;
+    /// <summary>np_character.cpp: the stay, goto, run and follow tasks of an NPC call SetFightMode(false) - after the last enemy has fallen (the fight task ends, the script gives a stay or a walk)
+    /// the blade goes back into the sheath. A short delay keeps a one-moment pause from flickering the animation.</summary>
+    void SheatheWhenCalm(float dt)
+    {
+        if (!IsPlayer && fightMode && IsAlive && !inDialog && task is Task.Stay or Task.Goto or Task.Run or Task.Follow && atkHitIn < 0f && shotIn < 0f)
+        {
+            if ((calmT += dt) >= 1.5f) { calmT = 0f; SetFightModeTo(false, true); if (BrdLog) GD.Print($"[brd] {Id} sheathes the blade (task {task})"); }
+        }
+        else calmT = 0f;
+    }
+
     float gotoCool, waitAng;
     bool waitTurn;
 
@@ -1100,6 +1117,7 @@ void fragment() {
             GD.Print(FormattableString.Invariant($"[brd] f={Engine.GetProcessFrames()} {Id} group={Ent.Root.Find("chr_ai.group", false)?.Value} task={task} anim={rig?.ActionName} pos=({x:0.0},{z:0.0}) ay={ay:0.00} hero_dist={hd:0.0} target={target?.Id} fs={fightState} atk={atkHitIn:0.00}/{atkCooldown:0.00} foe={NearestFoe(out float fd)?.Id}:{fd:0.0}"));
         }
         if (rig.Events.Count > 0) { var evs = rig.Events.ToArray(); rig.Events.Clear(); foreach (var e in evs) OnAnimEvent(e); }
+        SheatheWhenCalm(dt);
         Detect(dt);
         UpdateEquipment();
         if (stopLeft > 0f && dt > 0f) { stopLeft -= dt; if (stopLeft <= 0f && rig != null) rig.TimeScale = baseScale; }
@@ -1244,7 +1262,8 @@ void fragment() {
                 }
                 if (GotoWaiting(dt, false, 0f, 0f)) { PlayIdle(); break; }
                 var (gox, goz) = task == Task.Fight ? FightSlot(target, dist, dt) : (target.x, target.z);
-                var (ax, az) = task == Task.Fight && dist < 6f && slotSet ? (gox, goz) : NextWaypoint(gox, goz, target.y, dt);          // close to the fight the free place is approached directly (the triangle route would lead through the man already standing there)
+                if (task == Task.Fight) Unstick(ref gox, ref goz, target, dt);
+                var (ax, az) = task == Task.Fight && dist < 6f && slotSet && detourT <= 0f && WalkableLine(gox, goz, target.y) ? (gox, goz) : NextWaypoint(gox, goz, target.y, dt);          // close to the fight the free place is approached directly (the triangle route would lead through the man already standing there)
                 dbgGoal = (gox, goz, ax, az);
                 SteerGo(ax - x, az - z, dist, fightRun, dt);
                 if (isMove) PlayMove(wantRun ? "run" : "walk"); else PlayIdle();
@@ -1287,6 +1306,54 @@ void fragment() {
     // man by the separation / bypass forces. Here a man who is held up behind the first one aims for a free place of the ring at 2 m from the enemy instead of the
     // enemy himself, so the second and the third come into reach from the sides (the places are 45 degrees apart: 1.53 m, more than the push distance 1.5 m).
     float slotAng, slotT; bool slotSet; (float, float, float, float) dbgGoal;
+
+    /// <summary>The straight segment to (gx, gz) stays on the walk patch (sampled every 0.35 m): else the route over the triangles must be used (planks, boxes and rails in the way).</summary>
+    bool WalkableLine(float gx, float gz, float gy)
+    {
+        if (getPatch() is not { } p) return true;
+        float dx = gx - x, dz = gz - z, len = MathF.Sqrt(dx * dx + dz * dz);
+        for (float t = 0.35f; t < len; t += 0.35f)
+            if (!p.Contains(x + dx * t / len, z + dz * t / len, y, 1.2f, out _)) return false;
+        return true;
+    }
+
+    float stuckT, detourT, detourX, detourZ, stuckX, stuckZ; int detourSide = 1;
+    /// <summary>
+    /// Port rule (owner: the sailors stand in a block or stick at the planks until somebody comes to them): a fighter on the way to his enemy that has moved less than 0.35 m in a second
+    /// goes round: a point 2.2 m to the side of the line to the enemy (alternating left / right, a little back), over the walk patch route, for 1.6 s; then he heads for the enemy again.
+    /// </summary>
+    void Unstick(ref float gx, ref float gz, CharacterView t, float dt)
+    {
+        // only on the decks of a boarding (the complaint), and not while a clip locks the character (drawing the blade, a hit reaction): standing is then meant
+        if (NoUnstick || !(Ent.Root.Find("location", false)?.Value ?? "").StartsWith("BOARDING_", StringComparison.OrdinalIgnoreCase)) return;
+        if (atkHitIn >= 0f || shotIn >= 0f || (Busy && rig != null && !rig.Finished)) { stuckT = 0f; stuckX = x; stuckZ = z; return; }
+        if (detourT > 0f)
+        {
+            detourT -= dt;
+            float ddx = detourX - x, ddz = detourZ - z;
+            if (detourT > 0f && ddx * ddx + ddz * ddz > 0.5f * 0.5f) { gx = detourX; gz = detourZ; return; }
+            detourT = 0f; stuckT = 0f; stuckX = x; stuckZ = z; path = null;
+        }
+        stuckT += dt;
+        if (stuckT < 1f) return;
+        float moved = MathF.Sqrt((x - stuckX) * (x - stuckX) + (z - stuckZ) * (z - stuckZ));
+        stuckT = 0f; stuckX = x; stuckZ = z;
+        if (moved >= 0.35f) return;
+        float dx = t.x - x, dz = t.z - z, len = MathF.Max(0.01f, MathF.Sqrt(dx * dx + dz * dz));
+        dx /= len; dz /= len;
+        var patch = getPatch();
+        for (int k = 0; k < 4; k++)
+        {
+            detourSide = -detourSide;
+            float side = 2.2f * (k >= 2 ? 0.55f : 1f), back = 0.5f + 0.4f * (k >= 2 ? 1f : 0f);
+            float px = x - dz * side * detourSide - dx * back, pz = z + dx * side * detourSide - dz * back;
+            if (patch != null && !patch.Contains(px, pz, y, 1.2f, out _)) continue;
+            detourX = px; detourZ = pz; detourT = 1.6f; gx = px; gz = pz; path = null;
+            if (BrdLog) GD.Print(FormattableString.Invariant($"[brd] unstick {Id}: moved {moved:0.00} m in 1 s at ({x:0.0},{z:0.0}), going round by ({px:0.0},{pz:0.0})"));
+            return;
+        }
+    }
+    static readonly bool NoUnstick = System.Environment.GetEnvironmentVariable("SEADOGS_NOUNSTICK") != null;
     static readonly float[] SlotOffsets = { 0f, 0.785f, -0.785f, 1.571f, -1.571f, 2.356f, -2.356f, 3.1416f };
 
     bool SlotFree(CharacterView t, float ang)
