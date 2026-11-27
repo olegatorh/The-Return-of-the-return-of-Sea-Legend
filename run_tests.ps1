@@ -495,6 +495,7 @@ if ($Sea) {
         # charged guns (reason: ...)') without waiting for the whole bort. Control 1: the base threshold 1.0 and a 20 % bort: no salvo for the share alone (only by a reason such as leaving
         # the sector / close range); control 2: AIPartialFire off = the original rule, no partial AI salvo at all
         $ai = $c[0..($c.Count - 4)] + @('--shot-frame=3600')
+        $env:SEADOGS_OLDSAIL = '1'                            # these scenarios test the gunnery rule and need the ships' positions of the former per-frame sail logic (it gives the plain charge-share salvo)
         $env:SEADOGS_PLAYERHP = '9000'
         $env:SEADOGS_AIPARTIAL = '0.5'
         $fail += Invoke-Godot 'aipartial' $ai 400 @('AI fired', 'reason: charged')
@@ -509,7 +510,7 @@ if ($Sea) {
         if (Test-Path "$root\game\smoke_aipartial_off.log") {
             if (Select-String -Path "$root\game\smoke_aipartial_off.log" -Pattern 'AI fired') { Write-Host '[aipartial_off] AIPartialFire=0 still fired a partial salvo' -ForegroundColor Red; $fail += 1 } else { Say 'aipartial_off ok: only full salvos' 'Green' }
         }
-        Remove-Item Env:SEADOGS_AIPARTIAL, Env:SEADOGS_AIPARTIALFIRE
+        Remove-Item Env:SEADOGS_AIPARTIAL, Env:SEADOGS_AIPARTIALFIRE, Env:SEADOGS_OLDSAIL
         $env:SEADOGS_PLAYERHP = '9000'   # the French squadron now hits as the original does: keep the test ship afloat
         $fail += Invoke-Godot 'fight' $c 400 @('fires 4 cannons', 'hit on CapitanFF01', 'fort FalaiseDeFleur Commander: 38 cannons')
         # relations: France is made neutral (UpdateRelations -> AI_MESSAGE_UPDATE_RELATIONS), the squadron a trade group (AI_MESSAGE_GROUP_SET_TYPE); our broadside
@@ -540,7 +541,7 @@ if ($Sea) {
         # has no draw animation), so the hero line of SEADOGS_BRDLOG never shows "Normal to fight"
         $bh = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450',
                 '--sail=+1@700', '--seapos=-600,-101,4.71@720', '--ctl=BI_MapEnter@1000', '--ctl=BI_MapEnter@1100', '--mappos=-193,768,0@1200', '--act@1250',
-                '--seapos=-110,100,0@2400', '--duel@2450', '--sail=-1@2460', '--sail=-1@2470', '--call=LAi_SetImmortal(#Blaze,1)@2480', '--shot-frame=3700')
+                '--seapos=-110,100,0@2400', '--duel@2450', '--sail=-1@2460', '--sail=-1@2470', '--call=LAi_SetImmortal(#Blaze,1)@2480', '--shot-frame=4600')
         $env:SEADOGS_DUELDIST = '25'; $env:SEADOGS_PLAYERHP = '9000'; $env:SEADOGS_BRDCHECK = '3,6'; $env:SEADOGS_BRDHUNT = 'loc8'; $env:SEADOGS_MELEELOG = '1'; $env:SEADOGS_BRDLOG = '1'
         $fail += Invoke-Godot 'brdhunt' $bh 500 @('[brdcheck] hunt: crew killed', '[brdcheck] t=3s enemies=12 stay=0', ' npc attack') @('Blaze group=player task=None anim=Normal to fight')
         # fair start in a boarding cabin (owner's report: the hero was spawned with an enemy at his back and died at once): in BOARDING_C_T4 (enemy point 3.5 m behind the script's spot rld.loc0)

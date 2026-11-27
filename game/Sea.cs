@@ -53,7 +53,7 @@ public partial class SeaView : Node3D
         public float RockY, RockPitch, RockRoll;           // smoothed ShipRocking state (SeaPhysics.cs)
         public List<(string bort, Vector3 pos)> Cannons = new();
         public List<Vector3> FirePlaces = new();          // "fireplace" labels of the hull (engine local coordinates), SeaFires.cs
-        public int GoalFor; public float GoalT, GoalX, GoalZ, StuckT, StuckX, StuckZ, StuckUntil, StuckDir;   // tactical AI (SeaTactics.cs)
+        public int GoalFor; public float GoalT, GoalX, GoalZ, StuckT, StuckX, StuckZ, StuckUntil, StuckDir, SailHold;   // tactical AI (SeaTactics.cs)
         public List<Gun>? Guns;                           // per-cannon state (SeaGuns.cs)
     }
 
@@ -787,6 +787,9 @@ public partial class SeaView : Node3D
     /// engages enemies that come near, attack closes in to a broadside distance, run away flees from the threat, move goes to a point, aboard / brander ram the target.
     /// Every ship also steers around islands.
     /// </summary>
+    const float SailHoldSeconds = 6f;
+    static readonly bool OldSail = System.Environment.GetEnvironmentVariable("SEADOGS_OLDSAIL") != null;      // comparison switch: the former per-frame sail logic
+    static readonly bool SailLog = System.Environment.GetEnvironmentVariable("SEADOGS_SAILLOG") != null;
     float Steer(ShipRt s, Attr sh, float dt)
     {
         float tx = s.X, tz = s.Z;
@@ -831,12 +834,15 @@ public partial class SeaView : Node3D
         float newSail;
         if (!go) newSail = 0f;
         else if (away || task == 6) newSail = 1f;
-        else if (match && tgt != null) newSail = dist < standoff * 2f ? (tgt.Sail > 0f ? Math.Min(1f, tgt.Sail + (dist > standoff * 1.2f ? 0.5f : 0f)) : 0f) : 1f;
-        else newSail = dist < standoff ? 0f : 1f;
-        if (attackSlow) newSail = 0.5f;                                                      // AddSpeed(0.5) while the broadside is turned to the target
+        // the thresholds have a margin against the present sail state, so that a ship at the edge of a distance does not set and furl again and again
+        else if (match && tgt != null) newSail = dist < standoff * (s.Sail < 1f ? 2.3f : 1.9f) ? (tgt.Sail > 0f ? Math.Min(1f, tgt.Sail + (dist > standoff * (s.Sail > tgt.Sail ? 1.05f : 1.4f) ? 0.5f : 0f)) : 0f) : 1f;
+        else newSail = dist < standoff * (s.Sail > 0f ? 0.85f : 1.35f) ? 0f : 1f;
+        if (attackSlow) newSail = OldSail ? 0.5f : Math.Min(1f, newSail + 0.5f);                              // AIShipTaskController::DoAttackRotate ADDS 0.5 to the move controller's speed (the sum is cut at full sails)
         if (s.StuckUntil > 0f) newSail = 1f;
         newSail = MathF.Round(newSail * 2f) / 2f;
-        if (newSail != s.Sail) { s.Sail = newSail; it.FireEvent("Shp_UpdParams", new List<V> { V.Int(s.Index), V.Float(s.Sail) }); }
+        // AIShipSpeedController applies the speed only every 2 s; the port waits SailHoldSeconds between two changes of the sails (they take seconds to set / furl); stopping and getting off a shoal act at once
+        s.SailHold -= dt;
+        if (newSail != s.Sail && (OldSail || s.SailHold <= 0f || !go || s.StuckUntil > 0f)) { s.SailHold = SailHoldSeconds; if (SailLog) GD.Print(FormattableString.Invariant($"[sail] t={Time.GetTicksMsec()} f={Engine.GetProcessFrames()} {s.Chr.Get("id")?.Value} task={s.Task} dist={dist:0} {s.Sail} -> {newSail}")); s.Sail = newSail; it.FireEvent("Shp_UpdParams", new List<V> { V.Int(s.Index), V.Float(s.Sail) }); }
         return Math.Clamp(diff * 2f, -1f, 1f);
     }
 
