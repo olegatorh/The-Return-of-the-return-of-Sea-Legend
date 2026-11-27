@@ -70,10 +70,15 @@ public partial class XView : Control
             case 45010: Load(S(1)); return V.Int(1);                       // MSG_INTERFACE_INIT
             case 45011: Clear(); return V.Int(0);                          // MSG_INTERFACE_RELEASE
             case 45024:                                                    // SET_SELECTABLE
-                if (nodes.TryGetValue(S(1), out var n) && n is Button b) b.Disabled = Conv.ToInt(d[2]) == 0;
+                // BaseButton: both the text buttons and the picture buttons (BUTTON = TextureButton: the exchange arrows of the chest / officer screen)
+                if (nodes.TryGetValue(S(1), out var n) && n is BaseButton b)
+                {
+                    b.Disabled = Conv.ToInt(d[2]) == 0;
+                    if (b is TextureButton) b.SelfModulate = b.Disabled ? new Color(0.5f, 0.5f, 0.5f) : Colors.White;      // xi_button.cpp draws an unselectable picture greyed (disableColor)
+                }
                 return V.Int(0);
             case 45026:                                                    // GET_SELECTABLE
-                return V.Int(nodes.TryGetValue(S(1), out var n2) && n2 is Button b2 && !b2.Disabled ? 1 : 0);
+                return V.Int(nodes.TryGetValue(S(1), out var n2) && n2 is BaseButton b2 && !b2.Disabled ? 1 : 0);
             case 45016:                                                    // SET_NODE_USING
                 if (nodes.TryGetValue(S(1), out var n3)) n3.Visible = Conv.ToInt(d[2]) != 0;
                 return V.Int(0);
@@ -606,7 +611,7 @@ public partial class XView : Control
             FocusMode = FocusModeEnum.All,
             TextureNormal = Atlas.Get(P("group") ?? "ICONS", P("picture") ?? ""),
         };
-        b.MouseEntered += () => b.Modulate = new Color(1.35f, 1.25f, 1f);
+        b.MouseEntered += () => { if (!b.Disabled) b.Modulate = new Color(1.35f, 1.25f, 1f); };
         b.MouseExited += () => b.Modulate = Colors.White;
         b.Pressed += () => Click(name);
         return b;
@@ -1105,7 +1110,7 @@ public partial class XView : Control
     void SelectNode(string name)
     {
         selectedNode = name;
-        if (nodes.TryGetValue(name, out var c) && c.Visible && c.FocusMode != FocusModeEnum.None && !(c is Button b && b.Disabled)) c.GrabFocus();
+        if (nodes.TryGetValue(name, out var c) && c.Visible && c.FocusMode != FocusModeEnum.None && !(c is BaseButton b && b.Disabled)) c.GrabFocus();
         else if (c != null && GetViewport()?.GuiGetFocusOwner() is Control f && f != c) f.ReleaseFocus();   // a picture/rectangle/text node is current now, not the last focused button
     }
 

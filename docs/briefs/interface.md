@@ -10,6 +10,7 @@ Read this instead of the big docs.
 
 ## Contracts and owner decisions
 * The scripts own the screens (`PROGRAM/INTERFACE/*.c`); the engine draws nodes, sends `*command` events (`ProcessCommandExecute`) and node messages. Store/shipyard logic is script (`store.c`, `shipyard.c`); the engine's carousel (`SCROLLIMAGE` per `xi_scroll_image.cpp`), `FOURIMAGE` (`GameInterface.FourImage`) and quantity scrollbar must follow the C++.
+* SET/GET_SELECTABLE (45024/45026) apply to every `BaseButton` node (TEXTBUTTON and picture BUTTON); an unselectable button takes no click and is drawn grey. Scripts rely on it to protect equipped items (exchange screen; a miss left `Items.x = "0"` ghosts in saves). Other node types (SCROLLIMAGE ...) still ignore it.
 * Buying/selling goods is in the STORE screen (the ship hold screen has only Throw away / Exchange / Info — as in the original). Mouse hold on the quantity arrow does one change (C++), repeat only from the key.
 * Ship rename: KEYCHOOSER + `key_hook.c` (Ukrainian letters from the system layout); EDITBOX node exists.
 * Texts are fitted to the widths (`Fit/RefitString`); SPECIAL names on the character screen are fitted before the script's +/- arrows (x 75..115).
