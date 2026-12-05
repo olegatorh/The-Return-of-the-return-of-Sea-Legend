@@ -1,0 +1,34 @@
+@@ note: Mod tavern_duel: the tavern keeper arranges a sword duel in the street (answer in the node "quest lines" + the nodes of the stakes)
+@@ file: DIALOGS/Common_Tavern.c
+@@ find: Link.l2 = "Есть тут одно дело...";
+@@ insert-after:
+			Link.l33 = "Чи не знайдеться тут охочого до чесної дуелі на шпагах?";
+			Link.l33.go = "tavduel_stakes";
+@@ find: case "quest lines":
+@@ insert-before:
+		case "tavduel_stakes":
+			TavDuel_Node(Dialog.CurrentNode, d, Link, NPChar);
+		break;
+
+		case "tavduel_pick1":
+			TavDuel_Node(Dialog.CurrentNode, d, Link, NPChar);
+		break;
+
+		case "tavduel_pick2":
+			TavDuel_Node(Dialog.CurrentNode, d, Link, NPChar);
+		break;
+
+		case "tavduel_pick3":
+			TavDuel_Node(Dialog.CurrentNode, d, Link, NPChar);
+		break;
+
+		case "tavduel_pick4":
+			TavDuel_Node(Dialog.CurrentNode, d, Link, NPChar);
+		break;
+
+		case "tavduel_go":
+			Diag.CurrentNode = Diag.TempNode;
+			DialogExit();
+			TavDuel_Commit(NPChar);
+		break;
+
