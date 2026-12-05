@@ -23,6 +23,14 @@ public sealed class ModInfo
     public IniFile.Section? Config;
     /// <summary>The mod's own copy of the script tree (mods/&lt;id&gt;/PROGRAM): same relative paths as the original replace the original files.</summary>
     public string OverlayDir = "";
+    /// <summary>mod.ini [mod] api: the mod format the mod was written for (<see cref="Mods.ApiVersion"/>).</summary>
+    public int Api = 1;
+    /// <summary>Why the mod is not loaded (it cannot be switched on) / what is off with it (loaded anyway).</summary>
+    public List<string> Errors = new(), Warnings = new();
+    /// <summary>Switch in mod.ini (the author's default), and whether the mod was on when the game started (the mods screen tells what needs a restart).</summary>
+    public bool DefaultEnabled = true, LoadedEnabled;
+    /// <summary>An environment variable / settings.ini decides, the player's switch does nothing.</summary>
+    public bool Locked;
 
     public string Cfg(string key, string def = "") => Config?.Get(key) is { Length: > 0 } v ? v : def;
     public float CfgF(string key, float def) => float.TryParse(Config?.Get(key), NumberStyles.Float, CultureInfo.InvariantCulture, out var f) ? f : def;
@@ -41,6 +49,9 @@ public sealed class ModInfo
 /// </summary>
 public static class Mods
 {
+    /// <summary>Version of the mod format (mod.ini, folders, scripts). A mod asks for it with <c>api = 1</c>; a mod that needs a newer one is not loaded.</summary>
+    public const int ApiVersion = 1;
+
     public static readonly List<ModInfo> All = new();
     public static IEnumerable<ModInfo> Active => All.Where(m => m.Enabled);
 
@@ -51,10 +62,55 @@ public static class Mods
     public static bool IsEnabled(string id) => Find(id) is { Enabled: true };
     public static string ModsDir = "";
 
+    /// <summary>The player's switches (the mods screen of the main menu): [enabled] id = 1 / 0. Lives next to the options (saves/), so that test runs with SEADOGS_OPTIONS_DIR keep their own.</summary>
+    static string StatePath = "";
+    static readonly Dictionary<string, bool> State = new(StringComparer.OrdinalIgnoreCase);
+
+    static void LoadState(string portDir)
+    {
+        State.Clear();
+        string dir = System.Environment.GetEnvironmentVariable("SEADOGS_OPTIONS_DIR") is { Length: > 0 } od ? od : Path.Combine(portDir, "saves");
+        StatePath = Path.Combine(dir, "mods_state.ini");
+        if (!File.Exists(StatePath)) return;
+        if (IniFile.Load(StatePath, utf8: true).Get("enabled") is { } sec)
+            foreach (var (k, v) in sec.Lines) State[k] = v.Trim() is not ("0" or "false" or "off" or "no");
+    }
+
+    /// <summary>The player switches a mod on / off: remembered in the state file, takes effect at the next start of the game.</summary>
+    public static void SetEnabled(ModInfo m, bool on)
+    {
+        State[m.Id] = on; m.Enabled = on;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(StatePath)!);
+            File.WriteAllText(StatePath, "; Mods switched on / off in the game (main menu, Mods). Delete a line to go back to the enabled = ... of the mod's own mod.ini.\n[enabled]\n" + string.Join("\n", State.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase).Select(k => $"{k.Key} = {(k.Value ? 1 : 0)}")) + "\n");
+        }
+        catch (Exception e) { GD.PrintErr("[mods] cannot save the switches: " + e.Message); }
+    }
+
+    /// <summary>The structure every mod follows (docs/MODDING.md, mods/_example): returns the problems of one mod folder; errors keep it from loading.</summary>
+    static void Validate(ModInfo m, bool hasIni, string[] listed)
+    {
+        if (!hasIni) m.Errors.Add("немає mod.ini (скопіюйте mods/_example)");
+        if (!System.Text.RegularExpressions.Regex.IsMatch(m.Id, "^[a-z0-9_]+$")) m.Warnings.Add("назва папки має складатися з малих латинських літер, цифр і _");
+        if (hasIni)
+        {
+            if (m.Name == m.Id) m.Warnings.Add("немає name");
+            if (m.Version.Length == 0) m.Warnings.Add("немає version");
+            if (m.Description.Length == 0) m.Warnings.Add("немає description");
+            if (m.Author.Length == 0) m.Warnings.Add("немає author");
+        }
+        if (m.Api > ApiVersion) m.Errors.Add($"потрібен формат модів api = {m.Api}, а гра знає лише {ApiVersion}");
+        foreach (var s in listed) if (!File.Exists(Path.Combine(m.Dir, "scripts", s))) m.Errors.Add($"у mod.ini названо скрипт {s}, якого немає в scripts/");
+        foreach (var e in m.Engine) if (!EngineModules.Contains(e, StringComparer.OrdinalIgnoreCase)) m.Errors.Add($"невідомий engine-модуль {e} (відомі: {string.Join(", ", EngineModules)})");
+        if (m.Scripts.Count == 0 && m.Engine.Count == 0 && m.OverlayDir.Length == 0) m.Warnings.Add("мод нічого не робить: немає ні scripts/, ні PROGRAM/, ні engine =");
+    }
+
     /// <summary>Scan the mods folder (settings.ini [mods] Enabled = 0 or the env SEADOGS_NOMODS switch every mod off; SEADOGS_MODS=a,b enables exactly those) and put the overlay trees in front of the original scripts.</summary>
     public static void Discover(string portDir, ScriptHost host, IniFile? settings)
     {
         All.Clear();
+        LoadState(portDir);
         ModsDir = Path.Combine(portDir, "mods");
         bool off = System.Environment.GetEnvironmentVariable("SEADOGS_NOMODS") != null || settings?.Get("mods")?.Get("Enabled")?.Trim() == "0";
         var only = System.Environment.GetEnvironmentVariable("SEADOGS_MODS")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -65,25 +121,33 @@ public static class Mods
                 if (id.StartsWith('_') || id.StartsWith('.')) continue;
                 var m = new ModInfo { Id = id, Dir = dir, Name = id };
                 string ini = Path.Combine(dir, "mod.ini");
-                if (File.Exists(ini))
+                bool hasIni = File.Exists(ini);
+                string[] listed = Array.Empty<string>();
+                if (hasIni)
                 {
-                    var f = IniFile.Load(ini);
+                    var f = IniFile.Load(ini, utf8: true);
                     var sec = f.Get("mod");
                     m.Name = sec?.Get("name") is { Length: > 0 } n ? n : id;
                     m.Description = sec?.Get("description") ?? ""; m.Version = sec?.Get("version") ?? ""; m.Author = sec?.Get("author") ?? "";
                     m.Enabled = sec?.Get("enabled")?.Trim() != "0";
                     m.Priority = int.TryParse(sec?.Get("priority"), out var pr) ? pr : 0;
+                    m.Api = int.TryParse(sec?.Get("api"), out var api) ? api : 1;
                     m.Init = sec?.Get("init")?.Trim() ?? "";
                     m.Engine = (sec?.Get("engine") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
                     m.Config = f.Get("config");
-                    var listed = (sec?.Get("scripts") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                    listed = (sec?.Get("scripts") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                     foreach (var s in listed) m.Scripts.Add(Path.GetFullPath(Path.Combine(dir, "scripts", s)));
                 }
                 if (m.Scripts.Count == 0 && Directory.Exists(Path.Combine(dir, "scripts")))
                     m.Scripts.AddRange(Directory.GetFiles(Path.Combine(dir, "scripts"), "*.c").OrderBy(x => x, StringComparer.OrdinalIgnoreCase).Select(Path.GetFullPath));
                 if (Directory.Exists(Path.Combine(dir, "PROGRAM"))) m.OverlayDir = Path.GetFullPath(Path.Combine(dir, "PROGRAM"));
-                if (only != null) m.Enabled = only.Contains(id, StringComparer.OrdinalIgnoreCase);
-                else if (off) m.Enabled = false;
+                Validate(m, hasIni, listed);
+                m.DefaultEnabled = m.Enabled;
+                if (State.TryGetValue(id, out var chosen)) m.Enabled = chosen;                       // the player's switch beats mod.ini
+                if (only != null) { m.Enabled = only.Contains(id, StringComparer.OrdinalIgnoreCase); m.Locked = true; }
+                else if (off) { m.Enabled = false; m.Locked = true; }
+                if (m.Errors.Count > 0) m.Enabled = false;
+                m.LoadedEnabled = m.Enabled;
                 // tests: SEADOGS_MODCFG="mod.Key=value;mod.Key2=value" overrides keys of [config]
                 foreach (var kv in (System.Environment.GetEnvironmentVariable("SEADOGS_MODCFG") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 {
@@ -96,7 +160,12 @@ public static class Mods
             }
         All.Sort((a, b) => a.Priority != b.Priority ? a.Priority.CompareTo(b.Priority) : string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase));
         foreach (var m in Active.Reverse()) if (m.OverlayDir.Length > 0) host.Pp.Overlays.Add(m.OverlayDir);          // the highest priority is searched first
-        foreach (var m in All) GD.Print($"[mods] {m.Id}: {(m.Enabled ? "on" : "off")}, priority {m.Priority}, {m.Scripts.Count} scripts, overlay {(m.OverlayDir.Length > 0 ? "yes" : "no")}, engine [{string.Join(",", m.Engine)}]");
+        foreach (var m in All)
+        {
+            GD.Print($"[mods] {m.Id}: {(m.Enabled ? "on" : "off")}, priority {m.Priority}, {m.Scripts.Count} scripts, overlay {(m.OverlayDir.Length > 0 ? "yes" : "no")}, engine [{string.Join(",", m.Engine)}]");
+            foreach (var e in m.Errors) GD.Print($"[mods] {m.Id}: not loaded, {e}");
+            foreach (var w in m.Warnings) GD.Print($"[mods] {m.Id}: warning {w}");
+        }
         InstallHostFunctions(host.It);
     }
 

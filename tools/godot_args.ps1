@@ -5,7 +5,7 @@ $ArgList = $ArgText -split "\s*;\s*"      # semicolon separated, spaces around t
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $env:SEADOGS_OPTIONS_DIR) { $env:SEADOGS_OPTIONS_DIR = "$root\saves_test" }      # test runs keep their own options: they must not change the player's saves\options.txt
 # the tests run the plain game: mods are off unless a scenario names them (SEADOGS_MODS=a,b); a mod changes the wind, the fog, the paint
-if (-not $env:SEADOGS_MODS -and -not $env:SEADOGS_NOMODS) { $env:SEADOGS_NOMODS = '1' }
+if (-not $env:SEADOGS_MODS -and -not $env:SEADOGS_NOMODS -and -not $env:SEADOGS_MODS_USER) { $env:SEADOGS_NOMODS = '1' }      # SEADOGS_MODS_USER=1: the player's own switches (mods_state.ini) decide
 $godot = "$root\godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe"
 $log = "$root\game\$LogName.log"
 Remove-Item $log, "$log.err" -ErrorAction SilentlyContinue

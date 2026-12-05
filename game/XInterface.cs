@@ -379,6 +379,7 @@ public partial class XView : Control
         GD.Print("[xinterface] loading " + iniFile);
         curIni = iniFile;
         var ini = IniFile.Load(path);
+        if (System.IO.Path.GetFileName(path).Equals("mainmenu.ini", StringComparison.OrdinalIgnoreCase)) MainMenuPatch.Apply(ini);       // the "Mods" button (ModsScreen.cs)
         var defs = IniFile.Load(GameAssets.Resource("INI\\INTERFACES\\defaultnode.ini"));
         var main = ini.Get("MAIN");
         if (main == null) return;
@@ -1100,7 +1101,11 @@ public partial class XView : Control
         {
             if (c.Select != null) SelectNode(c.Select);
             foreach (var (cc, cn) in c.Coms) Run(cn, cc, depth + 1);
-            foreach (var e in c.Events) it.FireEvent(e);
+            foreach (var e in c.Events)
+            {
+                if (e == MainMenuPatch.Event) { ModsScreen.Open(this); continue; }          // native page of the port, no script behind it
+                it.FireEvent(e);
+            }
         }
     }
 
@@ -1331,6 +1336,7 @@ public partial class XView : Control
     public override void _UnhandledKeyInput(InputEvent e)
     {
         if (e is not InputEventKey { Pressed: true } k) return;
+        if (ModsScreen.IsOpen) return;             // the mods page has the keyboard
         if (GetChildCount() == 0) return;          // the view outlives its screens: with nothing shown it must not swallow the game's keys (Space, Enter, arrows)
         // xinterface.cpp: with Shift held (ILeftShift / IRightShift) the arrows are the "speed" actions (page jumps in the strips, +10 in the quantity bars)
         if (k.Keycode == Key.Up) { Step(k.ShiftPressed ? "speedup" : "upstep"); GetViewport().SetInputAsHandled(); }

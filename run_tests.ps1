@@ -1301,6 +1301,22 @@ if ($Smoke -or $Sea) {
     $env:SEADOGS_MODS = ''; $env:SEADOGS_NOMODS = '1'
     $fail += Invoke-Godot 'mods_off' @('--shot-frame=80') 120 @('[mods] zz_test: off') @('[mod] init', 'scripts loaded')
     Remove-Item $tm -Recurse -Force
+    # the template: tools\new_mod.ps1 makes a mod from mods\_example that loads without a warning (one structure for every mod)
+    $tp = "$root\mods\zz_tpl"
+    Remove-Item $tp -Recurse -Force -ErrorAction SilentlyContinue
+    & powershell -ExecutionPolicy Bypass -File "$root\tools\new_mod.ps1" zz_tpl 'Template test' | Out-Null
+    $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODS = 'zz_tpl'
+    $fail += Invoke-Godot 'mods_template' @('--shot-frame=80') 120 @('[mods] zz_tpl: 1/1 scripts loaded', '[mod] Hello from the example mod') @('zz_tpl: warning', 'zz_tpl: not loaded')
+    $env:SEADOGS_MODS = ''; $env:SEADOGS_NOMODS = '1'
+    Remove-Item $tp -Recurse -Force
+    # the Mods page of the main menu: opens from the button, the switch is saved to the options folder and read at the next start
+    Remove-Item "$env:SEADOGS_OPTIONS_DIR\mods_state.ini" -ErrorAction SilentlyContinue
+    $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODSCREEN_TOGGLE = 'sea_fog'
+    $fail += Invoke-Godot 'mods_menu' @('--click=B_MODS@250', '--shot-frame=400') 120 @('[modscreen] opened: ', 'sea_fog -> off, saved')
+    Remove-Item Env:SEADOGS_MODSCREEN_TOGGLE
+    $fail += Invoke-Godot 'mods_state' @('--shot-frame=80') 120 @('[mods] sea_fog: off', '[mods] sea_survivors: on')
+    Remove-Item "$env:SEADOGS_OPTIONS_DIR\mods_state.ini" -ErrorAction SilentlyContinue
+    $env:SEADOGS_NOMODS = '1'
     $env:SEADOGS_NOMODS = ''
 }
 if ($Sea) {
