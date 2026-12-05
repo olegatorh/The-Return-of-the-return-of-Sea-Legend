@@ -234,7 +234,13 @@ if ($Sea) {
                 '--mouse=OK_BUTTON@800', '--dump=Characters[0].Items.potion1@900', '--dump=Characters[0].Money@901', '--mouse=SELL_BUTTON@950', '--key=Left@1000', '--key=Left@1005', '--mouse=OK_BUTTON@1050', '--dump=Characters[0].Items.potion1@1100', '--dump=Characters[0].Money@1101', '--shot-frame=1110')
         $fail += Invoke-Godot 'itemstrade' $ti 200 @('TradeQuantity = "3"', 'TradeQuantity = "5"', 'TradeQuantity = "4"', 'potion1 = "9"', 'money = "4444"', 'potion1 = "2"', 'money = "4969"')
         # screens that must open without errors: ship hold and shipyard
-        $fail += Invoke-Godot 'hold' @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@400', '--call=LaunchShipHold()@500', '--shot-frame=700') 200
+        # hold: only the goods the ship carries are in the carousel (9 of 35: balls, grapes, knippels, bombs, powder, weapons, sailcloth, planks, gold; Food = 0 etc. are not listed): 20 x Right stops on the last of them (current 8, not 34);
+        # an empty hold (everything set to 0) lists nothing, the info / discard buttons do not crash
+        $hl = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@400', '--call=LaunchShipHold()@500', '--key=Enter@560') + @(0..19 | ForEach-Object { "--key=Right@$(600 + 5 * $_)" }) + @('--dump=GameInterface.goodslist.current@720', '--shot-frame=740')
+        $fail += Invoke-Godot 'hold' $hl 200 @('[goods] hold list: 9 of 35 goods shown', 'current = "8"') @('[goods] hold list: 0 of')
+        $eh = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@400') + @('Balls', 'Grapes', 'Knippels', 'Bombs', 'Powder', 'Weapon', 'Sailcloth', 'Planks', 'Gold' | ForEach-Object { "--set=Characters[0].Ship.Cargo.Goods.$_=0@450" }) +
+              @('--call=LaunchShipHold()@500', '--key=Enter@560', '--key=Right@600', '--key=Down@620', '--click=INFO_BUTTON@650', '--shot-frame=740')
+        $fail += Invoke-Godot 'holdempty' $eh 200 @('[goods] hold list: 0 of 35 goods shown')
         $fail += Invoke-Godot 'yard' @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@400', '--call=LaunchShipyard(#Esteban+Castillo)@500', '--shot-frame=700') 200
         # controls: after a screen has been opened and closed the REAL keys must still work (the empty interface view used to swallow Space): the door is opened with the Space key
         $d = @('--ctl=Quick_Load@200', '--ctl=Interface@300', '--key=Escape@450', '--goto=reload.reload1@600', '--key=Space@650', '--shot-frame=1000')

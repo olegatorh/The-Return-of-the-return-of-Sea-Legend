@@ -1049,9 +1049,14 @@ public partial class XView : Control
         }
     }
 
+    /// <summary>The ship hold screen with nothing in the hold: its goods strip is empty (<see cref="GoodsFilter"/>).</summary>
+    bool HoldHasNoGoods()
+        => GoodsFilter.MayBeEmpty(curIni) && nodes.TryGetValue("GOODSLIST", out var g) && g is ScrollImageView { HideDimmed: true, ShownSize: 0 };
+
     void RunCore(string node, string cmd, int depth)
     {
         if (depth > 4) return;
+        if (node == "INFO_BUTTON" && (cmd == "click" || cmd == "activate") && HoldHasNoGoods()) return;      // nothing to describe in an empty hold
         it.FireEvent("ievnt_command", new List<V> { V.Str(cmd), V.Str(node) });
         if (nodes.TryGetValue(node, out var sl4) && sl4 is SliderView slv)
         {
@@ -1316,6 +1321,7 @@ public partial class XView : Control
         if (P("centerXoffset") is { Length: > 0 } cxo) v.CenterX = pos[0] + Conv.ParseFloatPrefix(cxo);         // the chosen picture's centre (screen units), e.g. between the arrows of the chest lists
         v.Translate = Tr;
         v.HideDimmed = GoodsFilter.HidesEmpty(curIni, name);
+        v.MayBeEmpty = GoodsFilter.MayBeEmpty(curIni);
         for (int k = 1; k <= 2; k++)
         {
             if (!(P(k == 1 ? "UseOneString" : "UseTwoString") is { Length: > 0 } use && Conv.ParseFloatPrefix(use) != 0)) continue;
@@ -1371,9 +1377,11 @@ public partial class XView : Control
         ApplySnaps();
         foreach (var (c, speed) in spinners) c.Rotation += speed * (float)delta;
         // scripts change GameInterface.strings.<name> after the label was created (hero name, type, ...)
+        bool noGoods = HoldHasNoGoods();
         foreach (var (name, lab) in strings)
         {
             string text = Ent.Root.Find("strings." + name, false)?.Value ?? "";
+            if (noGoods && (name == "GoodsName" || name == "Weight")) text = "";       // empty hold: nothing is chosen, so no goods name / weight is shown (the script keeps the first goods' ones)
             if (lab.Text != text) { lab.Text = text; RefitString(name); }
         }
         // the same for the script's own images: it changes pictures.<name>.tex/pic after placing them (faces of the save list ...)

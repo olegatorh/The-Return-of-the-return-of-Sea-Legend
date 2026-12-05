@@ -72,6 +72,8 @@ public partial class ScrollImageView : Control
 
     /// <summary>The cargo exchange list shows only the goods somebody carries (see <see cref="GoodsFilter"/>): the dimmed entries behind them are left out.</summary>
     public bool HideDimmed;
+    /// <summary>With <see cref="HideDimmed"/>: an empty list is allowed (ship hold with no goods).</summary>
+    public bool MayBeEmpty;
 
     /// <summary>The number of pictures shown and reachable (ListSize, or fewer when the dimmed tail is hidden).</summary>
     public int ShownSize
@@ -81,7 +83,7 @@ public partial class ScrollImageView : Control
             int n = ListSize;
             if (!HideDimmed || n <= 0) return n;
             var r = Root;
-            return r == null ? n : GoodsFilter.VisibleCount(n, i => r.Find("pic" + (i + 1), false)?.Find("spec2", false)?.Value is { } v && (v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase)));
+            return r == null ? n : GoodsFilter.VisibleCount(n, i => r.Find("pic" + (i + 1), false)?.Find("spec2", false)?.Value is { } v && (v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase)), MayBeEmpty);
         }
     }
 
@@ -110,7 +112,11 @@ public partial class ScrollImageView : Control
         var r = Root;
         if (r == null) return;
         int n = ShownSize;
-        if (HideDimmed) GD.Print($"[goods] transfer list: {n} of {ListSize} goods shown");
+        if (HideDimmed)
+        {
+            GD.Print($"[goods] {(MayBeEmpty ? "hold" : "transfer")} list: {n} of {ListSize} goods shown");
+            if (Current > Math.Max(0, n - 1)) Current = Math.Max(0, n - 1);        // the chosen goods left the list (everything thrown away): step back onto the last shown one
+        }
         for (int i = 0; i < n; i++)
         {
             var pic = r.Find("pic" + (i + 1), false);
