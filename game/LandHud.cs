@@ -205,7 +205,7 @@ public partial class LandHud : CanvasLayer
             s.Box.Visible = true;
             s.Box.Position = new Vector2(Left + (n - 1) * (IconW + DistCom), vis.Y - Bottom);
             string face = a.Get("picture")?.Value ?? "";
-            if (face != s.FaceId) { s.FaceId = face; s.Face.Texture = GameAssets.Texture("interfaces\\portraits\\64\\face_" + face + ".tga"); }
+            if (face != s.FaceId) { s.FaceId = face; s.Face.Texture = GameAssets.Texture("interfaces\\portraits\\64\\face_" + face + ".tga") ?? GameAssets.Texture("interfaces\\portraits\\128\\face_" + face + ".tga"); }      // faces 47, 49, 50, 51, 71 have no 64 px picture in the game: the 128 px one is scaled instead of a black square
             float hp = Math.Clamp(F(a, "health"), 0f, 1f), ch = Math.Clamp(F(a, "charge"), 0f, 1f);
             SetBar(s.Health, new Rect2(0, 8, 64, 8), hp);
             SetBar(s.Charge, new Rect2(0, 0, 64, 8), ch);

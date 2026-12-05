@@ -1349,6 +1349,10 @@ if ($Sea) {
         $env:SEADOGS_SEACAM = '34,0.2,0.75'
         $fail += Invoke-Godot 'yard_paint_sea' ($ms[0..1] + @('--set=Characters[0].Ship.modHull=205,95,80@310', '--set=Characters[0].Ship.modSails=100,140,220@310', '--set=Characters[0].Ship.modFlag=3@310') + $ms[2..($ms.Count - 1)] + @('--key=F7@1500', '--shot-frame=2600')) 300 @("hull '205,95,80', sails '100,140,220', flag '3'")
         Remove-Item Env:SEADOGS_SEACAM, Env:SEADOGS_MODLOG
+        # a prisoner captain who refuses to serve does not reconsider for a month (mods/sea_survivors overlay of Ransack_captain_dialog.c): the refusal date is stored, the second question gets the 'already answered' reply
+        $env:SEADOGS_MODS = 'sea_survivors'; $env:SEADOGS_MODCFG = ''
+        $od = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@400', '--call=DoReloadCharacterToLocation(Muelle_shipyard,reload,reload1)@500', '--set=Characters[#Esteban+Castillo].Dialog.Filename=Ransack_captain_dialog.c@1250', '--set=Characters[#Esteban+Castillo].nation=3@1250', '--set=Characters[0].Skill.Leadership=-100@1250', '--dialog=Esteban_Castillo@1300', '--answer=1@1400', '--dump=Characters[#Esteban+Castillo].officerRefused.y@1450', '--answer=1@1500', '--shot-frame=1560')
+        $fail += Invoke-Godot 'mods_officer' $od 200 @('officerRefused.y', 'y = "')
         # survivors: a sunk ship leaves swimmers (test hook sinks the first enemy), the player's ship (reach 3 lengths) takes them aboard: crew + 1
         $env:SEADOGS_MODS = 'sea_survivors'; $env:SEADOGS_MODCFG = 'sea_survivors.PickupLength=3;sea_survivors.CaptainServiceChance=1'; $env:SEADOGS_SURVIVORS_CAPTAIN = '1'; $env:SEADOGS_SURVIVORS_SINK = '1'; $env:SEADOGS_SURVIVORS_NEAR = '1'; $env:SEADOGS_PLAYERHP = '9000'
         $fail += Invoke-Godot 'mods_survivors' ($fg[0..($fg.Count - 4)] + @('--shot-frame=2000')) 400 @('survivors swim in the water, the captain among them', 'a sailor is taken aboard', 'a captain is taken aboard, outcome 4', '[mod] survivor: a sailor')
