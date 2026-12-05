@@ -40,7 +40,7 @@ The game must be playable **in Ukrainian** (translation layer, see below). The o
 | `StormScript/` | C# library: lexer, preprocessor, parser, **interpreter** (`Runtime/`), file-format readers (`Formats/`: `.tx` textures, `.gm` geometry, `.an/.ani` animation, `.ptc` walk patches) |
 | `StormScript.Cli/` | headless runner (`ssc check/api/surface/run`) used for parser checks and boot tests |
 | `game/` | the **Godot project** (engine classes implemented as Godot nodes). Entry: `Main.cs` |
-| `mods/` | **mods** (`mod.ini`, `scripts/*.c`, `PROGRAM/` overlay, `engine =` C# modules `game/SeaMod*.cs`): see `docs/MODDING.md`; new mod = `tools/new_mod.ps1` (template `mods/_example`); the main menu has a **Mods** page (`game/ModsScreen.cs`); tests run with mods off (`SEADOGS_NOMODS`) |
+| `mods/` | **mods** (`mod.ini`, `scripts/*.c`, `PROGRAM/` overlay, `patches/*.patch` (composable edits of original scripts), `engine =` C# modules `game/SeaMod*.cs`): see `docs/MODDING.md`; new mod = `tools/new_mod.ps1` (template `mods/_example`); the main menu has a **Mods** page (`game/ModsScreen.cs`); tests run with mods off (`SEADOGS_NOMODS`) |
 | `lang/ukrainian/` | translation layers (UI texts, dialogs, string literals) |
 | `tools/` | Python tools: converters, translation pipeline (`tools/mt/` machine translation), name/place polishing |
 | `docs/` | engine API notes, VM semantics, source defects, run reports |

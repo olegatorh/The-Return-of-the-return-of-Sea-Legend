@@ -1,0 +1,14 @@
+@@ note: both test mods use the same anchor (the Russian line of the node "quest lines"): both answers must show up
+@@ file: DIALOGS/Common_Tavern.c
+@@ find: Link.l2 = "Есть тут одно дело...";
+@@ insert-after:
+			Link.l3 = "Розкажи про розшукуваних піратів, їжаче.";
+			Link.l3.go = "zz_patch_a";
+@@ find: case "quest lines":
+@@ insert-before:
+		case "zz_patch_a":
+			Mod_Log("zz_patch_a node reached");
+			d.Text = "Є ґанок, Ґудзик і їжак із Європи.";
+			Link.l1 = "Дякую.";
+			Link.l1.go = "exit";
+		break;

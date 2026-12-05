@@ -1353,6 +1353,17 @@ if ($Sea) {
         $env:SEADOGS_MODS = 'sea_survivors'; $env:SEADOGS_MODCFG = ''
         $od = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@400', '--call=DoReloadCharacterToLocation(Muelle_shipyard,reload,reload1)@500', '--set=Characters[#Esteban+Castillo].Dialog.Filename=Ransack_captain_dialog.c@1250', '--set=Characters[#Esteban+Castillo].nation=3@1250', '--set=Characters[0].Skill.Leadership=-100@1250', '--dialog=Esteban_Castillo@1300', '--answer=1@1400', '--dump=Characters[#Esteban+Castillo].officerRefused.y@1450', '--answer=1@1500', '--shot-frame=1560')
         $fail += Invoke-Godot 'mods_officer' $od 200 @('officerRefused.y', 'y = "')
+        # script patches (docs/MODDING.md, "Патчі скриптів"): two temporary mods (fixtures tools\patch_test, copied to saves_test\patchmods, SEADOGS_MODSDIR; nothing lands in mods\) patch the SAME Russian anchor
+        # of DIALOGS\Common_Tavern.c: the node "quest lines" of the Antigua tavern keeper gets both answers (b's first, it inserts right after the anchor), each leads to its own new node
+        $pm = "$root\saves_test\patchmods"
+        Remove-Item $pm -Recurse -Force -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Force $pm | Out-Null
+        Copy-Item "$root\tools\patch_test\*" $pm -Recurse
+        $env:SEADOGS_MODSDIR = $pm; $env:SEADOGS_MODS = 'zz_patch_a,zz_patch_b'; $env:SEADOGS_MODCFG = ''
+        $pd = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].location.from_sea=Antigua_port@256', '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300', '--dialog=Ronald_Shorter@600',
+                '--answer=1@700', '--answer=2@800', '--answer=3@900', '--answer=1@1000', '--answer=4@1100', '--shot-frame=1200')
+        $fail += Invoke-Godot 'mods_patch' $pd 200 @('[mods] zz_patch_a: on', 'patches 2 in 1 file(s)', '[mods] patched DIALOGS/Common_Tavern.c: zz_patch_a (2/2 edits, +', 'zz_patch_b (2/2 edits, +', "answer 3 -> node 'zz_patch_b'", '[mod] zz_patch_b node reached', "answer 4 -> node 'zz_patch_a'", '[mod] zz_patch_a node reached') @('anchor not found', 'anchor ambiguous', 'zz_patch_a: warning', 'zz_patch_b: warning')
+        Remove-Item Env:SEADOGS_MODSDIR; Remove-Item $pm -Recurse -Force
         # survivors: a sunk ship leaves swimmers (test hook sinks the first enemy), the player's ship (reach 3 lengths) takes them aboard: crew + 1
         $env:SEADOGS_MODS = 'sea_survivors'; $env:SEADOGS_MODCFG = 'sea_survivors.PickupLength=3;sea_survivors.CaptainServiceChance=1'; $env:SEADOGS_SURVIVORS_CAPTAIN = '1'; $env:SEADOGS_SURVIVORS_SINK = '1'; $env:SEADOGS_SURVIVORS_NEAR = '1'; $env:SEADOGS_PLAYERHP = '9000'
         $fail += Invoke-Godot 'mods_survivors' ($fg[0..($fg.Count - 4)] + @('--shot-frame=2000')) 400 @('survivors swim in the water, the captain among them', 'a sailor is taken aboard', 'a captain is taken aboard, outcome 4', '[mod] survivor: a sailor')

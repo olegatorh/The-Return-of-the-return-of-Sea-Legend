@@ -52,10 +52,10 @@ public sealed class ScriptHost
         }
         catch (Exception e) when (e is LexException or ParseException)
         {
-            It.Log("LOAD FAILED " + e.Message);
+            It.Log("LOAD FAILED " + e.Message + Pp.Patches.Hint(e.Message));
             return false;
         }
-        foreach (var err in unit.Errors) It.Log("SYNTAX " + err);
+        foreach (var err in unit.Errors) It.Log("SYNTAX " + err + Pp.Patches.Hint(err));
         if (segment != "<main>") segmentFiles[segment] = new List<string>(Pp.LastRunFiles);
         It.Register(unit, segment);
         for (; handlersDone < Pp.EventHandlers.Count; handlersDone++)

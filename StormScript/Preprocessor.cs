@@ -37,6 +37,24 @@ public sealed class Preprocessor
     /// <summary>Mod folders (a "PROGRAM" tree each) searched before the program root: a file with the same relative path replaces the original one, a new file is simply added. Highest priority first.</summary>
     public List<string> Overlays { get; } = new();
 
+    /// <summary>Patches of the enabled mods (patches/*.patch): edits of the text of original script files, applied in memory when a file is read (ScriptPatcher).</summary>
+    public ScriptPatcher Patches { get; } = new();
+
+    /// <summary>Path of a script file relative to the program root, with '/' (the name patches use): the file may live in the root or in a mod overlay; null if it is in neither (mod scripts/).</summary>
+    public string? ProgramRelative(string full)
+    {
+        foreach (var dir in Overlays.Append(root))
+        {
+            string r = Path.GetRelativePath(dir, full);
+            if (r == ".." || r.StartsWith(".." + Path.DirectorySeparatorChar) || Path.IsPathRooted(r)) continue;
+            return r.Replace('\\', '/');
+        }
+        return null;
+    }
+
+    /// <summary>Program root (the original PROGRAM folder).</summary>
+    public string Root => root;
+
     /// <summary>The file a relative script path (as written in an #include or LoadSegment) stands for: a mod overlay first, then the program root; null if there is none.</summary>
     public string? ResolveRelative(string name)
     {
@@ -79,7 +97,9 @@ public sealed class Preprocessor
     {
         if (!(pass1 ? seen1 : included).Add(full)) return;
         if (!pass1) { IncludedFiles.Add(full); LastRunFiles.Add(full); }
-        var toks = Lexer.Lex(Lexer.ReadFile(full), full);
+        string src = Lexer.ReadFile(full);
+        if (Patches.Active && ProgramRelative(full) is { } rel) src = Patches.Apply(rel, full, src);          // mod script patches, in memory only
+        var toks = Lexer.Lex(src, full);
 
         // conditional compilation stack: (parentActive, thisActive, anyBranchTaken)
         var cond = new Stack<(bool parent, bool active, bool taken)>();

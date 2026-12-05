@@ -23,6 +23,8 @@ public sealed class ModInfo
     public IniFile.Section? Config;
     /// <summary>The mod's own copy of the script tree (mods/&lt;id&gt;/PROGRAM): same relative paths as the original replace the original files.</summary>
     public string OverlayDir = "";
+    /// <summary>mods/&lt;id&gt;/patches/*.patch, parsed: edits of the text of original script files (see docs/MODDING.md, "Патчі скриптів"); applied in memory in mod priority order.</summary>
+    public List<StormScript.ScriptPatchSet> Patches = new();
     /// <summary>mod.ini [mod] api: the mod format the mod was written for (<see cref="Mods.ApiVersion"/>).</summary>
     public int Api = 1;
     /// <summary>Why the mod is not loaded (it cannot be switched on) / what is off with it (loaded anyway).</summary>
@@ -112,7 +114,12 @@ public static class Mods
         if (m.Api > ApiVersion) m.Errors.Add($"потрібен формат модів api = {m.Api}, а гра знає лише {ApiVersion}");
         foreach (var s in listed) if (!File.Exists(Path.Combine(m.Dir, "scripts", s))) m.Errors.Add($"у mod.ini названо скрипт {s}, якого немає в scripts/");
         foreach (var e in m.Engine) if (!EngineModules.Contains(e, StringComparer.OrdinalIgnoreCase)) m.Errors.Add($"невідомий engine-модуль {e} (відомі: {string.Join(", ", EngineModules)})");
-        if (m.Scripts.Count == 0 && m.Engine.Count == 0 && m.OverlayDir.Length == 0) m.Warnings.Add("мод нічого не робить: немає ні scripts/, ні PROGRAM/, ні engine =");
+        foreach (var p in m.Patches)
+        {
+            foreach (var problem in p.Problems) m.Warnings.Add("файл патчів " + problem);
+            if (p.EditCount == 0 && p.Problems.Count == 0) m.Warnings.Add($"файл патчів {p.Source} порожній: немає жодного @@ file: / @@ find: / @@ insert-after:");
+        }
+        if (m.Scripts.Count == 0 && m.Engine.Count == 0 && m.OverlayDir.Length == 0 && m.Patches.Count == 0) m.Warnings.Add("мод нічого не робить: немає ні scripts/, ні PROGRAM/, ні patches/, ні engine =");
     }
 
     /// <summary>Scan the mods folder (settings.ini [mods] Enabled = 0 or the env SEADOGS_NOMODS switch every mod off; SEADOGS_MODS=a,b enables exactly those) and put the overlay trees in front of the original scripts.</summary>
@@ -120,7 +127,7 @@ public static class Mods
     {
         All.Clear();
         LoadState(portDir);
-        ModsDir = Path.Combine(portDir, "mods");
+        ModsDir = System.Environment.GetEnvironmentVariable("SEADOGS_MODSDIR") is { Length: > 0 } md ? Path.GetFullPath(md) : Path.Combine(portDir, "mods");        // tests: a folder of temporary mods
         bool off = System.Environment.GetEnvironmentVariable("SEADOGS_NOMODS") != null || settings?.Get("mods")?.Get("Enabled")?.Trim() == "0";
         var only = System.Environment.GetEnvironmentVariable("SEADOGS_MODS")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)?.Select(Canon).ToArray();
         if (Directory.Exists(ModsDir))
@@ -150,6 +157,9 @@ public static class Mods
                 if (m.Scripts.Count == 0 && Directory.Exists(Path.Combine(dir, "scripts")))
                     m.Scripts.AddRange(Directory.GetFiles(Path.Combine(dir, "scripts"), "*.c").OrderBy(x => x, StringComparer.OrdinalIgnoreCase).Select(Path.GetFullPath));
                 if (Directory.Exists(Path.Combine(dir, "PROGRAM"))) m.OverlayDir = Path.GetFullPath(Path.Combine(dir, "PROGRAM"));
+                if (Directory.Exists(Path.Combine(dir, "patches")))
+                    foreach (var pf in Directory.GetFiles(Path.Combine(dir, "patches"), "*.patch").OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                        m.Patches.Add(StormScript.ScriptPatchSet.Load(pf, "patches/" + Path.GetFileName(pf)));
                 Validate(m, hasIni, listed);
                 m.DefaultEnabled = m.Enabled;
                 if (State.TryGetValue(id, out var chosen)) m.Enabled = chosen;                       // the player's switch beats mod.ini
@@ -169,9 +179,19 @@ public static class Mods
             }
         All.Sort((a, b) => a.Priority != b.Priority ? a.Priority.CompareTo(b.Priority) : string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase));
         foreach (var m in Active.Reverse()) if (m.OverlayDir.Length > 0) host.Pp.Overlays.Add(m.OverlayDir);          // the highest priority is searched first
+        // script patches: only enabled mods, lowest priority first, so the higher one works on top of the lower one's result (after the PROGRAM overlays: an overlay file is the base)
+        host.Pp.Patches.Log = s => GD.Print(s);
+        host.Pp.Patches.DumpDir = System.Environment.GetEnvironmentVariable("SEADOGS_PATCHDUMP");
+        foreach (var m in Active)
+            foreach (var p in m.Patches)
+            {
+                host.Pp.Patches.Add(m.Id, p);
+                foreach (var f in p.Files.Keys)
+                    if (host.Pp.ResolveRelative(f) == null) m.Warnings.Add($"файл патчів {p.Source}: оригінального скрипта {f} немає (шлях рахується від кореня PROGRAM)");
+            }
         foreach (var m in All)
         {
-            GD.Print($"[mods] {m.Id}: {(m.Enabled ? "on" : "off")}, priority {m.Priority}, {m.Scripts.Count} scripts, overlay {(m.OverlayDir.Length > 0 ? "yes" : "no")}, engine [{string.Join(",", m.Engine)}]");
+            GD.Print($"[mods] {m.Id}: {(m.Enabled ? "on" : "off")}, priority {m.Priority}, {m.Scripts.Count} scripts, overlay {(m.OverlayDir.Length > 0 ? "yes" : "no")}, patches {m.Patches.Sum(p => p.EditCount)} in {m.Patches.Count} file(s), engine [{string.Join(",", m.Engine)}]");
             foreach (var e in m.Errors) GD.Print($"[mods] {m.Id}: not loaded, {e}");
             foreach (var w in m.Warnings) GD.Print($"[mods] {m.Id}: warning {w}");
         }
