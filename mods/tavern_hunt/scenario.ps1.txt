@@ -1,0 +1,42 @@
+# Scenarios of the mod tavern_hunt, in the style of the mods_* runs of run_tests.ps1 (inside `if ($Smoke -or $Sea)`, after the other mods_* runs).
+# Test hooks of the mod (scripts/tavern_hunt.c): TavHunt_TestDump, TavHunt_TestKill (the capture path: hit points 0 + evntQuestsCheck), TavHunt_TestPlace(isle),
+# TavHunt_TestMoney, TavHunt_TestLocators. Days are advanced with AddDataToCurrent(0,0,N) (posts NextDay like a real day change).
+if (Test-Path "$root\saves\quicksave.sdsave") {
+    $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODLOG = '1'; $env:SEADOGS_MODS = 'tavern_hunt'; $env:SEADOGS_MODCFG = ''
+    # 1. the whole dialog life of a job in the Antigua tavern (answer 4 of the main menu = "who is wanted?"): offer -> accept -> asked again = reminder (days left),
+    #    the target dies by the capture path (TestKill) -> the same question pays the reward -> cooldown ("nothing new yet") -> 4 days later a new offer -> accept -> 20 days later the bounty expires
+    $rl = '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)'
+    $th = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].location.from_sea=Antigua_port@256', '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300',
+            '--set=Characters[#Ronald+Shorter].quest.meeting=1@350', '--call=TavHunt_TestMoney()@360',
+            '--dialog=Ronald_Shorter@600', '--answer=4@700', '--answer=1@800', '--answer=1@900',
+            '--dialog=Ronald_Shorter@1300', '--answer=4@1400', '--dump=Dialog.Text@1450', '--answer=1@1500',
+            '--call=TavHunt_TestKill()@1550',
+            '--dialog=Ronald_Shorter@1900', '--answer=4@2000', '--answer=1@2100', '--answer=1@2200', '--call=TavHunt_TestMoney()@2250',
+            '--dialog=Ronald_Shorter@2600', '--answer=4@2700', '--dump=Dialog.Text@2750', '--answer=1@2800',
+            '--call=AddDataToCurrent(0,0,4)@2850', ($rl + '@2900'),      # a day change moves the barman from his place: enter the tavern again
+            '--dialog=Ronald_Shorter@3300', '--answer=4@3400', '--answer=1@3500', '--answer=1@3600',
+            '--call=AddDataToCurrent(0,0,20)@3700', '--call=TavHunt_TestDump()@3750', ($rl + '@3800'),
+            '--dialog=Ronald_Shorter@4200', '--answer=4@4300', '--dump=Dialog.Text@4350', '--answer=1@4400', '--shot-frame=4500')
+    $fail += Invoke-Godot 'mods_tavhunt_dialog' $th 500 @('[mods] patched DIALOGS/Common_Tavern.c: tavern_hunt (3/3 edits', "answer 4 -> node 'TavHunt_ask'", '[mod] offer TavHunt_0', "answer 1 -> node 'TavHunt_accept'", '[mod] job taken',
+        'усе сказано: корабель', '[mod] target TavHunt_0 is dead', "answer 1 -> node 'TavHunt_pay'", '[mod] reward paid', 'Нових чуток поки немає', '[mod] offer TavHunt_1', '[mod] job expired: TavHunt_1') @('anchor not found', 'anchor ambiguous', 'tavern_hunt: warning')
+    # 2. the target at sea: the sea login of its island puts the group there (like the governor job), it attacks, a broadside sinks it (its hull is set to 1), the job turns to "done"
+    $env:SEADOGS_PLAYERHP = '9000'
+    $ts = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=TavHunt_Ask()@305', '--call=TavHunt_Accept()@306', '--call=TavHunt_TestPlace(QuebradasCostillas)@307', '--call=SetPlayerShipLocation(184)@320',
+            '--goto=reload.reload1@400', '--ctl=ChrAction@450', '--sail=+1@700', '--sail=+1@705', '--set=Characters[#TavHunt_0].Ship.HP=1@2300', '--seapos=-110,100,0@2400', '--duel@2450')
+    foreach ($f in 2500, 2560, 2620, 2680, 2740, 2800, 2860, 2920, 2980, 3040, 3100, 3160, 3220, 3280, 3340, 3400) { $ts += "--duel@$($f - 5)"; $ts += "--fire@$f" }      # the ship is parked abeam again before every broadside
+    $ts += @('--call=TavHunt_TestDump()@3600', '--shot-frame=3700')
+    $fail += Invoke-Godot 'mods_tavhunt_sea' $ts 450 @("ship TavHunt_0 group='TavHunt_Group'", 'relation Blaze -> TavHunt_0', 'TavHunt_0 is dead: the ship sinks', '[mod] target TavHunt_0 is dead', '[mod] dump: state done')
+    Remove-Item Env:SEADOGS_PLAYERHP
+    # 3. save / load of the job: state, target character, sea group survive; the event hooks work after the load (the capture path still turns the job to "done")
+    $sv = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].location.from_sea=Antigua_port@256', '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300',
+            '--set=Characters[#Ronald+Shorter].quest.meeting=1@350', '--dialog=Ronald_Shorter@600', '--answer=4@700', '--answer=1@800', '--answer=1@900', '--save=zz_thsave@1050', '--call=TavHunt_Forget()@1100',
+            '--load=zz_thsave@1200', '--call=TavHunt_TestDump()@1600', '--call=TavHunt_TestKill()@1650', '--call=TavHunt_TestDump()@1700', '--shot-frame=1800')
+    $fail += Invoke-Godot 'mods_tavhunt_save' $sv 300 @('[mod] dump: state tip id TavHunt_0', 'dead 0', '[mod] target TavHunt_0 is dead', '[mod] dump: state done')
+    Remove-Item "$root\saves\zz_thsave.*" -ErrorAction SilentlyContinue
+    # 4. every island has a locator for the group; the mod switched off: the answer is not there (answer 4 of the main menu is "leave")
+    $fail += Invoke-Godot 'mods_tavhunt_loc' @('--ctl=Quick_Load@200', '--call=TavHunt_TestLocators()@400', '--shot-frame=450') 120 @('[mod] locators: QuebradasCostillas=', 'KhaelRoa=')
+    $env:SEADOGS_MODS = ''; $env:SEADOGS_NOMODS = '1'
+    $fail += Invoke-Godot 'mods_tavhunt_off' @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].location.from_sea=Antigua_port@256', '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300',
+        '--set=Characters[#Ronald+Shorter].quest.meeting=1@350', '--dialog=Ronald_Shorter@600', '--answer=4@700', '--shot-frame=800') 200 @("answer 4 -> node 'exit'") @('TavHunt', 'patched DIALOGS/Common_Tavern.c: tavern_hunt')
+    $env:SEADOGS_MODLOG = ''; $env:SEADOGS_MODCFG = ''
+}

@@ -1,0 +1,55 @@
+@@ note: mod tavern_hunt: the question "who is wanted?" in the main menu of every tavern keeper (Common_Tavern.c), and its nodes. All texts come from mod.ini (scripts/tavern_hunt.c)
+@@ file: DIALOGS/Common_Tavern.c
+@@ find: Link.l4 = "Увы, я уже ухожу, " + NPChar.name + ". До встречи.";
+@@ insert-before:
+				Link.l5 = TavHunt_AskLink();
+				Link.l5.go = "TavHunt_ask";
+@@ find: Link.l4 = "Пожалуй, загляну к тебе попозже.";
+@@ insert-before:
+			Link.l5 = TavHunt_AskLink();
+			Link.l5.go = "TavHunt_ask";
+@@ find: case "quest lines":
+@@ insert-before:
+		case "TavHunt_ask":
+			sTemp = TavHunt_Ask();
+			d.Text = TavHunt_Text(sTemp);
+			if (sTemp == "tip")
+			{
+				Link.l1 = TavHunt_Text("accept");
+				Link.l1.go = "TavHunt_accept";
+				Link.l2 = TavHunt_Text("decline");
+				Link.l2.go = "TavHunt_decline";
+			}
+			if (sTemp == "claim")
+			{
+				Link.l1 = TavHunt_Text("take");
+				Link.l1.go = "TavHunt_pay";
+			}
+			if (sTemp == "remind" || sTemp == "wait" || sTemp == "noship")
+			{
+				Link.l1 = TavHunt_Text("thanks");
+				Link.l1.go = "exit";
+			}
+		break;
+
+		case "TavHunt_accept":
+			TavHunt_Accept();
+			d.Text = TavHunt_Text("accepted");
+			Link.l1 = TavHunt_Text("thanks");
+			Link.l1.go = "exit";
+		break;
+
+		case "TavHunt_decline":
+			TavHunt_Decline();
+			d.Text = TavHunt_Text("declined");
+			Link.l1 = TavHunt_Text("thanks");
+			Link.l1.go = "exit";
+		break;
+
+		case "TavHunt_pay":
+			TavHunt_Pay();
+			d.Text = TavHunt_Text("paid");
+			Link.l1 = TavHunt_Text("thanks");
+			Link.l1.go = "exit";
+		break;
+
