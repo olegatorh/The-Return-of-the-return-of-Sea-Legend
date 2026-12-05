@@ -1,0 +1,25 @@
+@@ note: Courier letters (mod courier). The letter is an inventory item; it lives in one extra slot of the Items array, the Items page shows its text and has a "break the seal" button.
+@@ note: 1) one more item slot (the interpreter keeps a global array at its declared size when it restores an older save, so old saves still load)
+@@ file: ITEMS/items.h
+@@ find: #define ITEMS_QUANTITY			  173  //<<--Добавлены карты
+@@ replace:
+#define ITEMS_QUANTITY			  174  //<<-- +1 slot: courier letter (mod courier)
+@@ note: 2) the Items page: the text of the letter and the "break the seal" button (Enter / the equip button)
+@@ file: INTERFACE/items.c
+@@ find: SetFormatedText("TEXTWINDOW",itmDescribe);
+@@ insert-after:
+	if (itemARef.id == "courier_letter")
+	{
+		SetFormatedText("TEXTWINDOW", Courier_ItemText(newLineStr));
+		Courier_ItemButton();
+	}
+@@ find: string itmName = GetItemIDByOrder(nCurScroll);
+@@ insert-after:
+	if (Courier_ItemPress(itmName)) { nCurScroll = -1; return; }
+@@ note: 3) the cargo of a real merchant ship named in a (true) tip of a letter
+@@ file: SEA_AI/AIFantom.c
+@@ find:
+    // boal 20.01.2004 <--
+	RecalculateCargoLoad(rFantom);
+@@ insert-after:
+	Courier_OnFantomGoods(rFantom, sFantomType);

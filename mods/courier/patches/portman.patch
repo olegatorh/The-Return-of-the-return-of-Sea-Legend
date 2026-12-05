@@ -1,0 +1,14 @@
+@@ note: Courier letters (mod courier): the port official takes a delivered letter.
+@@ file: DIALOGS/portman_dialog.c
+@@ find: Link.l9 = "Благодарю. До свидания.";
+@@ insert-before:
+			if (Courier_LinkGo(NPChar) != "")
+			{
+				Link.l_courier = Courier_LinkText(NPChar);
+				Link.l_courier.go = Courier_LinkGo(NPChar);
+			}
+@@ find: case "node_3":
+@@ insert-before:
+		case "courier_deliver":
+			Courier_DeliverNode(NPChar);
+		break;

@@ -139,11 +139,15 @@ public sealed partial class Interp
             if (j.TryGetProperty("a", out var arr))
             {
                 int n = arr.GetArrayLength();
-                if (slot.Arr == null || slot.Arr.Length != n)
+                // an array the program declares LARGER than the saved one keeps its declared size (a mod patch grew a constant such as ITEMS_QUANTITY;
+                // the saved elements fill the front, the tail stays at its defaults); a save with more elements than declared still wins
+                int len = Math.Max(n, slot.Arr?.Length ?? 0);
+                if (slot.Arr == null || slot.Arr.Length != len)
                 {
-                    slot.Arr = new Slot[n];
-                    for (int i = 0; i < n; i++) slot.Arr[i] = new Slot($"{g.Name}[{i}]", type) { Val = DefaultValue(type, $"{g.Name}[{i}]") };
+                    slot.Arr = new Slot[len];
+                    for (int i = 0; i < len; i++) slot.Arr[i] = new Slot($"{g.Name}[{i}]", type) { Val = DefaultValue(type, $"{g.Name}[{i}]") };
                 }
+                for (int i = n; i < len; i++) slot.Arr[i] = new Slot($"{g.Name}[{i}]", type) { Val = DefaultValue(type, $"{g.Name}[{i}]") };   // the tail beyond the save starts clean
                 int k = 0;
                 foreach (var e in arr.EnumerateArray()) ReadValue(slot.Arr[k++], e, fixups);
             }

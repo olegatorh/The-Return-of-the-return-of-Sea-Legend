@@ -1,0 +1,20 @@
+@@ note: Courier letters (mod courier): the tavern keeper hands out a letter job, and takes a delivered letter.
+@@ file: DIALOGS/Common_Tavern.c
+@@ find: link.l5.go = "OfficerHire_1";
+@@ insert-after:
+			if (Courier_LinkGo(NPChar) != "")
+			{
+				link.l_courier = Courier_LinkText(NPChar);
+				link.l_courier.go = Courier_LinkGo(NPChar);
+			}
+@@ find: case "quest lines":
+@@ insert-before:
+		case "courier_offer":
+			Courier_OfferNode(NPChar);
+		break;
+		case "courier_accept":
+			Courier_AcceptNode(NPChar);
+		break;
+		case "courier_deliver":
+			Courier_DeliverNode(NPChar);
+		break;

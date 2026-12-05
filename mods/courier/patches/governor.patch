@@ -1,0 +1,22 @@
+@@ note: Courier letters (mod courier): a mayor takes a delivered letter (both the first meeting menu and the later one).
+@@ file: DIALOGS/Common_govenor.c
+@@ find: link.l5.go = "Play_Game";
+@@ occurrence: 1
+@@ insert-after:
+				if (Courier_LinkGo(NPChar) != "")
+				{
+					link.l_courier = Courier_LinkText(NPChar);
+					link.l_courier.go = Courier_LinkGo(NPChar);
+				}
+@@ find: link.l10.go = "node_2";
+@@ insert-before:
+			if (Courier_LinkGo(NPChar) != "")
+			{
+				link.l_courier = Courier_LinkText(NPChar);
+				link.l_courier.go = Courier_LinkGo(NPChar);
+			}
+@@ find: case "Play_Game":
+@@ insert-before:
+		case "courier_deliver":
+			Courier_DeliverNode(NPChar);
+		break;

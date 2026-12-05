@@ -201,6 +201,32 @@ public sealed class InterpreterTests : IDisposable
     }
 
     [Fact]
+    public void RestoreKeepsAnArrayTheProgramDeclaresLargerThanTheSave()
+    {
+        // a mod patch grows ITEMS_QUANTITY: an old save has fewer elements; the declared size stays, the front is restored, the tail starts clean
+        var small = Run(@"object arr[3]; void Test() { arr[0].a = ""x""; arr[2].a = ""z""; }");
+        string file = Path.Combine(dir, "grow.sdsave");
+        small.It.SaveState(file, new[] { "segA" }, "desc");
+
+        var big = Run(@"object arr[5]; void Test() { arr[4].a = ""stale""; }");
+        big.It.RestoreState(file);
+        var a = big.It.Globals["arr"].Arr!;
+        Assert.Equal(5, a.Length);
+        Assert.Equal("x", a[0].Val.Attr!.Find("a", false)?.Value);
+        Assert.Equal("z", a[2].Val.Attr!.Find("a", false)?.Value);
+        Assert.Null(a[4].Val.Attr!.Find("a", false));          // the tail is clean, not the value from before the restore
+
+        // the other way round: a save with MORE elements than declared still wins (as before)
+        var big2 = Run(@"object arr[5]; void Test() { arr[4].a = ""kept""; }");
+        string file2 = Path.Combine(dir, "big.sdsave");
+        big2.It.SaveState(file2, new[] { "segA" }, "desc");
+        var small2 = Run(@"object arr[3]; void Test() { }");
+        small2.It.RestoreState(file2);
+        Assert.Equal(5, small2.It.Globals["arr"].Arr!.Length);
+        Assert.Equal("kept", small2.It.Globals["arr"].Arr![4].Val.Attr!.Find("a", false)?.Value);
+    }
+
+    [Fact]
     public void StraySemicolonBetweenFunctionHeaderAndBodyStillDefinesTheFunction()
     {
         // original defect in GeneratorUtilite.c: "float Magic(); { return 162.5; }"
