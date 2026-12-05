@@ -74,6 +74,7 @@ public partial class XView : Control
                 if (nodes.TryGetValue(S(1), out var n) && n is BaseButton b)
                 {
                     b.Disabled = Conv.ToInt(d[2]) == 0;
+                    if (S(1) == ShipyardPatch.Anchor && nodes.TryGetValue(ShipyardPatch.Node, out var cosB) && cosB is BaseButton cb) cb.Disabled = ShipyardPatch.ViewedChar(it) == null;      // the ship menu is enabled as a whole: the last button decides for the Cosmetics one
                     if (b is TextureButton) b.SelfModulate = b.Disabled ? new Color(0.5f, 0.5f, 0.5f) : Colors.White;      // xi_button.cpp draws an unselectable picture greyed (disableColor)
                 }
                 return V.Int(0);
@@ -81,6 +82,7 @@ public partial class XView : Control
                 return V.Int(nodes.TryGetValue(S(1), out var n2) && n2 is BaseButton b2 && !b2.Disabled ? 1 : 0);
             case 45016:                                                    // SET_NODE_USING
                 if (nodes.TryGetValue(S(1), out var n3)) n3.Visible = Conv.ToInt(d[2]) != 0;
+                if (S(1) == ShipyardPatch.Anchor && nodes.TryGetValue(ShipyardPatch.Node, out var cosN)) cosN.Visible = Conv.ToInt(d[2]) != 0;      // Cosmetics belongs to the ship menu
                 return V.Int(0);
             case 45017:
             case 45021:                                                    // set current (focused) node
@@ -380,6 +382,7 @@ public partial class XView : Control
         curIni = iniFile;
         var ini = IniFile.Load(path);
         if (System.IO.Path.GetFileName(path).Equals("mainmenu.ini", StringComparison.OrdinalIgnoreCase)) MainMenuPatch.Apply(ini);       // the "Mods" button (ModsScreen.cs)
+        else if (System.IO.Path.GetFileName(path).Equals("shipyard.ini", StringComparison.OrdinalIgnoreCase) && SeaView.Current is { HasPaintMod: true }) ShipyardPatch.Apply(ini);       // the "Cosmetics" button of the mod ship_cosmetics (ShipCosmeticsPage.cs)
         var defs = IniFile.Load(GameAssets.Resource("INI\\INTERFACES\\defaultnode.ini"));
         var main = ini.Get("MAIN");
         if (main == null) return;
@@ -1023,7 +1026,8 @@ public partial class XView : Control
     /// <summary>Test hook: a real left mouse click (move, press, release through the input system) in the middle of a node.</summary>
     public void MouseClick(string node)
     {
-        if (!nodes.TryGetValue(node, out var c) || !c.IsVisibleInTree()) { GD.Print($"[mouse] {node}: not visible"); return; }
+        var c = nodes.TryGetValue(node, out var nc) ? nc : cosPage?.Control(node);
+        if (c == null || !c.IsVisibleInTree()) { GD.Print($"[mouse] {node}: not visible"); return; }
         var pos = GetViewport().GetFinalTransform() * c.GetGlobalRect().GetCenter();
         GD.Print($"[mouse] click {node} at {pos}");
         Input.ParseInputEvent(new InputEventMouseMotion { Position = pos, GlobalPosition = pos });
@@ -1031,8 +1035,20 @@ public partial class XView : Control
         Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = pos, GlobalPosition = pos });
     }
 
+    /// <summary>The cosmetics page of the shipyard (mod ship_cosmetics) on top of the screen, or null.</summary>
+    ShipCosmeticsPage? cosPage;
+
+    void OpenCosmetics()
+    {
+        if (cosPage != null && GodotObject.IsInstanceValid(cosPage)) return;
+        if (ShipyardPatch.ViewedChar(it) is not { } chr) return;
+        cosPage = new ShipCosmeticsPage(chr, () => { cosPage = null; SelectNode(ShipyardPatch.Node); });
+        AddChild(cosPage);
+    }
+
     public void Click(string node)
     {
+        if (cosPage != null && GodotObject.IsInstanceValid(cosPage) && cosPage.Control(node) is Button pb) { GD.Print($"[xinterface] click {node} (cosmetics page)"); pb.EmitSignal(BaseButton.SignalName.Pressed); return; }
         GD.Print($"[xinterface] click {node}");
         Run(node, "click", 0);
     }
@@ -1057,7 +1073,16 @@ public partial class XView : Control
     {
         if (depth > 4) return;
         if (node == "INFO_BUTTON" && (cmd == "click" || cmd == "activate") && HoldHasNoGoods()) return;      // nothing to describe in an empty hold
+        if (node == ShipyardPatch.Node && cmd.Equals("upstep", StringComparison.OrdinalIgnoreCase))
+        {
+            // the script does not know this button: up goes to the last enabled button of the ship menu
+            foreach (var up in ShipyardPatch.MenuButtons.Reverse()) if (nodes.TryGetValue(up, out var ub) && ub is BaseButton { Disabled: false, Visible: true }) { SelectNode(up); break; }
+            return;
+        }
         it.FireEvent("ievnt_command", new List<V> { V.Str(cmd), V.Str(node) });
+        // the script's own "down" of the ship menu stops at its last button: continue to Cosmetics
+        if (cmd.Equals("downstep", StringComparison.OrdinalIgnoreCase) && depth == 0 && Array.IndexOf(ShipyardPatch.MenuButtons, node) >= 0 && CurrentNode() == node
+            && nodes.TryGetValue(ShipyardPatch.Node, out var cosD) && cosD is BaseButton { Disabled: false, Visible: true }) SelectNode(ShipyardPatch.Node);
         if (nodes.TryGetValue(node, out var sl4) && sl4 is SliderView slv)
         {
             if (cmd.Equals("leftstep", StringComparison.OrdinalIgnoreCase)) slv.Step(-0.02f);
@@ -1109,6 +1134,7 @@ public partial class XView : Control
             foreach (var e in c.Events)
             {
                 if (e == MainMenuPatch.Event) { ModsScreen.Open(this); continue; }          // native page of the port, no script behind it
+                if (e == ShipyardPatch.Event) { OpenCosmetics(); continue; }
                 it.FireEvent(e);
             }
         }

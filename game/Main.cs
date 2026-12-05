@@ -603,7 +603,6 @@ public partial class Main : Node
             if (ctl != null) host.It.FireEvent("Control Activation", new List<V> { V.Str(ctl) });
             if (Keys.Is(ck, "SeaAction") && locations.Count > 0) LandAction();          // BIFastCommand
         }
-        if (e is InputEventKey { Pressed: true, Echo: false } pk && Keys.Is(pk, "ShipPaint") && sea.Active && locations.Count == 0 && dialogView == null && !UiOpen) sea.TogglePaintPanel();       // mod ShipCosmetics: paint panel (F7)
         if (e is InputEventKey { Pressed: true, Echo: false } xk && Keys.Is(xk, "SeaSpeed10") && sea.Active && locations.Count == 0 && dialogView == null && !UiOpen) Ctl.ToggleSpeed10();       // x10 time at sea (fixed key X)
         if (e is InputEventKey { Pressed: true, Echo: false } sk && (Keys.Is(sk, "SeaSailUp") || Keys.Is(sk, "SeaSailDown")) && sea.Active && locations.Count == 0 && dialogView == null && !UiOpen)
             sea.SailKey(Keys.Is(sk, "SeaSailUp") ? 1 : -1);

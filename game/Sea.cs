@@ -78,6 +78,7 @@ public partial class SeaView : Node3D
     public SeaView(Interp interp)
     {
         it = interp;
+        Current = this;
         Name = "SeaView";
         AddChild(hud);
         hud.SetPickHandler(Pick);
