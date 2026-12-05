@@ -1,0 +1,57 @@
+        # ---- mod live_ransom (paste into the mods block of run_tests.ps1, after the mods_survivors scenario; $fail, Invoke-Godot as there) ----
+        # The governor of Antigua (Major_Antigua, England; England is at war with Spain and Holland) gets a new answer in the job menu ("work"): an order for a LIVE captain of a hostile nation.
+        # Prisoners are made by script (SetCharToPrisoner) or through the real ransack screen (LaunchRansackCaptain + CAPTURE_BUTTON, the click of the boarding loot flow).
+        # Config for determinism: always an offer, Spain only, rank = 2 + hero rank / 3, 20 days (no random part).
+        $env:SEADOGS_LANGLOG = '1'      # the dialog lines (Ukrainian) go to the log as [lang] line / answer
+        $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODS = 'live_ransom'; $env:SEADOGS_MODCFG = 'live_ransom.OfferChance=100;live_ransom.Nations=spa;live_ransom.RankExtra=0;live_ransom.DaysExtra=0'
+        $lrGov = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].location.from_sea=Antigua_port@256', '--call=SetNationRelation2MainCharacter(0,1)@280',
+                   '--call=DoReloadCharacterToLocation(Antigua_townhall,reload,reload1)@300', '--set=Characters[#Major_Antigua].quest.meeting=1@590', '--set=Characters[#Major_Kingstown].quest.meeting=1@590')
+        # accept -> three prisoners (England rank 20, Spain rank 1, Spain rank 20) -> wrong nation / too low a rank are refused, the right one is paid DOUBLE what the governor pays in "hand over a prisoner" (10250 -> 20500),
+        # leaves the passenger list, the order ends; reputation +2
+        $lrPr = @('--set=Characters[#Esteban+Castillo].nation=0@320', '--set=Characters[#Esteban+Castillo].rank=20@321', '--call=SetCharToPrisoner(#Esteban+Castillo)@322',
+                  '--set=Characters[#Ronald+Shorter].nation=2@330', '--set=Characters[#Ronald+Shorter].rank=1@331', '--call=SetCharToPrisoner(#Ronald+Shorter)@332',
+                  '--set=Characters[#William+Blaker].nation=2@340', '--set=Characters[#William+Blaker].rank=20@341', '--call=SetCharToPrisoner(#William+Blaker)@342')
+        $lr1 = $lrGov + $lrPr + @('--dialog=Major_Antigua@600', '--answer=1@700', '--answer=2@800', '--answer=1@900', '--answer=1@1000', '--dump=Characters[0].GenQuest.LiveRansom@1050',
+            '--dialog=Major_Antigua@1100', '--answer=1@1200', '--answer=2@1300', '--answer=1@1400', '--answer=1@1500', '--answer=1@1600', '--answer=2@1700', '--answer=1@1800', '--answer=3@1900', '--answer=1@2000',
+            '--dump=Characters[0].reputation@2050', '--dump=Characters[0].GenQuest.LiveRansom@2050', '--dump=Characters[0].Fellows.Passengers@2050', '--shot-frame=2100')
+        $fail += Invoke-Godot 'lr_deliver' $lr1 400 @('[mod] live_ransom: ready', "[mods] patched DIALOGS/Common_govenor.c: live_ransom (2/2 edits", "answer 2 -> node 'LiveRansom_start'", 'offers nation 2 rank 2 days 20', 'accepted from Major_Antigua: nation 2, rank 2, days 20',
+            'giverIdx = "915"', "answer 1 -> node 'LiveRansom_deliver'", 'Підходящих полонених у вашому трюмі: 1', 'handed over prisoner_1380 (nation 0, rank 20), verdict 2', 'handed over prisoner_1381 (nation 2, rank 1), verdict 3',
+            'handed over prisoner_1382 (nation 2, rank 20), verdict 0', '[mod] live_ransom: paid 20500', 'reputation = "52"', 'GenQuest.LiveRansom: no such attribute', 'Quantity = "2"') @('anchor not found', 'anchor ambiguous', 'live_ransom: warning')
+        # second order while one is active (another governor, Kingstown, England): refused; cancelling at the first governor costs 1 reputation and frees the order; the same day he has nothing more
+        $lr2 = $lrGov + @('--dialog=Major_Antigua@600', '--answer=1@700', '--answer=2@800', '--answer=1@900', '--answer=1@1000',
+            '--set=Characters[0].location.from_sea=Oxbay_port@1100', '--call=DoReloadCharacterToLocation(Oxbay_townhall,reload,reload1)@1110', '--dialog=Major_Kingstown@1500', '--answer=1@1600', '--answer=2@1700', '--answer=1@1800',
+            '--set=Characters[0].location.from_sea=Antigua_port@1900', '--call=DoReloadCharacterToLocation(Antigua_townhall,reload,reload1)@1910', '--dump=Characters[0].reputation@2290',
+            '--dialog=Major_Antigua@2300', '--answer=1@2400', '--answer=2@2500', '--answer=2@2600', '--answer=1@2700', '--dump=Characters[0].reputation@2750', '--dump=Characters[0].GenQuest.LiveRansom@2750',
+            '--dialog=Major_Antigua@2800', '--answer=1@2900', '--answer=2@3000', '--answer=1@3100', '--shot-frame=3200')
+        $fail += Invoke-Godot 'lr_second' $lr2 500 @('accepted from Major_Antigua', 'два замовлення на живого капітана я вам не дам', 'order failed (cancel)', 'reputation = "50"', 'reputation = "49"', 'GenQuest.LiveRansom: no such attribute', 'На сьогодні такого замовлення в мене нема')
+        # timeout: 3 days; two days later it is still on, five days later the NextDay hook fails it (reputation -1); a new order the next day, its date set far back (no NextDay): the governor notices it when asked
+        $env:SEADOGS_MODCFG = 'live_ransom.OfferChance=100;live_ransom.Nations=spa;live_ransom.RankExtra=0;live_ransom.Days=3;live_ransom.DaysExtra=0'
+        $lr3 = $lrGov + @('--dialog=Major_Antigua@600', '--answer=1@700', '--answer=2@800', '--answer=1@900', '--answer=1@1000', '--dump=Characters[0].reputation@1050',
+            '--call=AddDataToCurrent(0,0,2)@1100', '--dump=Characters[0].GenQuest.LiveRansom@1150', '--call=AddDataToCurrent(0,0,3)@1300', '--dump=Characters[0].GenQuest.LiveRansom@1400', '--dump=Characters[0].reputation@1400',
+            '--dialog=Major_Antigua@1500', '--answer=1@1600', '--answer=2@1700', '--answer=1@1800', '--answer=1@1900',
+            '--set=Characters[0].GenQuest.LiveRansom.control_year=1660@2000', '--dialog=Major_Antigua@2100', '--answer=1@2200', '--answer=2@2300', '--answer=1@2400', '--dump=Characters[0].GenQuest.LiveRansom@2450', '--dump=Characters[0].reputation@2450', '--shot-frame=2500')
+        $fail += Invoke-Godot 'lr_time' $lr3 500 @('accepted from Major_Antigua: nation 2, rank 2, days 3', 'active = "1"', 'order failed (time)', 'GenQuest.LiveRansom: no such attribute', 'reputation = "49"', 'Ви запізнилися: термін мого замовлення минув', 'reputation = "48"')
+        # a prisoner sold elsewhere meanwhile (the original sale to the same governor) -> nothing to hand over, the order stays; a pirate-nation captain (what a sea_survivors "serves you" captain is) never fits
+        $env:SEADOGS_MODCFG = 'live_ransom.OfferChance=100;live_ransom.Nations=spa;live_ransom.RankExtra=0;live_ransom.DaysExtra=0'
+        $lr4 = $lrGov + @('--set=Characters[#Esteban+Castillo].nation=3@320', '--set=Characters[#Esteban+Castillo].rank=20@321', '--call=SetCharToPrisoner(#Esteban+Castillo)@322',
+            '--set=Characters[#Ronald+Shorter].nation=2@330', '--set=Characters[#Ronald+Shorter].rank=20@331', '--call=SetCharToPrisoner(#Ronald+Shorter)@332',
+            '--dialog=Major_Antigua@600', '--answer=1@700', '--answer=2@800', '--answer=1@900', '--answer=1@1000',
+            '--dialog=Major_Antigua@1100', '--answer=1@1200', '--answer=2@1300', '--answer=3@1400',
+            '--dialog=Major_Antigua@1500', '--answer=3@1600', '--answer=2@1700', '--answer=1@1800', '--answer=1@1900', '--answer=1@2000', '--dump=Characters[0].Fellows.Passengers@2050',
+            '--dialog=Major_Antigua@2100', '--answer=1@2200', '--answer=2@2300', '--answer=1@2400', '--answer=1@2500', '--dump=Characters[0].GenQuest.LiveRansom@2550', '--shot-frame=2600')
+        $fail += Invoke-Godot 'lr_sold' $lr4 500 @('Підходящих полонених у вашому трюмі: 1', "answer 1 -> node 'sell_prisoner_3'", 'Quantity = "1"', 'Підходящих полонених у вашому трюмі: 0', 'handed over prisoner_1380 (nation 3, rank 20), verdict 2', 'active = "1"')
+        # the real capture path + save / load: the ransack screen (CAPTURE_BUTTON = SetCharToPrisoner) takes a Spanish rank 20 commander; save, damage the state (rank 99, no money), load: the order and the prisoner are back; deliver after the load
+        $lr5 = $lrGov + @('--dialog=Major_Antigua@600', '--answer=1@700', '--answer=2@800', '--answer=1@900', '--answer=1@1000',
+            '--set=Characters[#Cayman+Commander].nation=2@1050', '--set=Characters[#Cayman+Commander].rank=20@1051', '--call=LaunchRansackCaptain(#Blaze,#Cayman+Commander)@1100', '--mouse=CAPTURE_BUTTON@1200', '--dump=Characters[0].Fellows.Passengers@1300',
+            '--save=zz_lr_test@1400', '--set=Characters[0].GenQuest.LiveRansom.rank=99@1450', '--set=Characters[0].Money=1@1451', '--load=zz_lr_test@1500', '--dump=Characters[0].GenQuest.LiveRansom@2300', '--dump=Characters[0].Money@2300',
+            '--dialog=Major_Antigua@2400', '--answer=1@2500', '--answer=2@2600', '--answer=1@2700', '--answer=1@2800', '--dump=Characters[0].Money@2850', '--dump=Characters[0].GenQuest.LiveRansom@2850', '--dump=Characters[0].Fellows.Passengers@2850', '--shot-frame=2900')
+        $fail += Invoke-Godot 'lr_save' $lr5 600 @('ransack_captain.ini', 'id1 = "1380"', '[save] saved SAVE\zz_lr_test', 'rank = "2"', 'money = "100000"', 'Підходящих полонених у вашому трюмі: 1', 'handed over prisoner_1380 (nation 2, rank 20), verdict 0', 'live_ransom: paid 22832', 'money = "122832"', 'Quantity = "0"')
+        Remove-Item "$root\saves\zz_lr_test.*" -ErrorAction SilentlyContinue
+        # a governor with no hostile nation (Nations=fra: England and France are neutral) has nothing to order
+        $env:SEADOGS_MODCFG = 'live_ransom.OfferChance=100;live_ransom.Nations=fra'
+        $lr6 = $lrGov + @('--dialog=Major_Antigua@600', '--answer=1@700', '--answer=2@800', '--answer=1@900', '--shot-frame=1000')
+        $fail += Invoke-Godot 'lr_nowar' $lr6 300 @('has no hostile nation to order', 'Нині ми ні з ким не воюємо') @('accepted from')
+        # mod off = the original job menu: no LiveRansom node, no log line of the mod
+        $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = '1'
+        $fail += Invoke-Godot 'lr_off' ($lrGov + @('--dialog=Major_Antigua@600', '--answer=1@700', '--answer=2@800', '--answer=1@900', '--shot-frame=1000')) 300 @("answer 1 -> node 'work'") @('LiveRansom', '[mod] live_ransom', 'patched DIALOGS/Common_govenor.c')
+        Remove-Item Env:SEADOGS_LANGLOG

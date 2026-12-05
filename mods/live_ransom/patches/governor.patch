@@ -1,0 +1,143 @@
+@@ note: mod live_ransom: the governor's job menu ("work") gets an answer about an order for a LIVE captain of a hostile nation; the rules are in scripts/live_ransom.c
+@@ file: DIALOGS/Common_govenor.c
+@@ note: 1. the answer in the "work" node (after the last completion check, so it is always the last answer)
+@@ find:
+    				link.l1.go = "BlackPearlDone";
+    			}
+@@ insert-after:
+				// mod live_ransom: an order for a live captain
+				if (LiveRansom_Active() == 1 && sti(pchar.GenQuest.LiveRansom.giverIdx) == sti(NPChar.index))
+				{
+					link.l20 = "Про ваше замовлення на живого капітана.";
+				}
+				else
+				{
+					link.l20 = "Чи нема замовлення на живого капітана?";
+				}
+				link.l20.go = "LiveRansom_start";
+@@ note: 2. the nodes (before the original "exit_work")
+@@ find: case "exit_work":
+@@ insert-before:
+		// ---- mod live_ransom: замовлення на живого капітана -->
+		case "LiveRansom_start":
+			if (LiveRansom_Expire() == 1)
+			{
+				dialog.text = "Ви запізнилися: термін мого замовлення минув, і я віддав його іншим. Нічого не вдієш, капітане.";
+				link.l1 = "Шкода.";
+				link.l1.go = "exit";
+				break;
+			}
+			if (LiveRansom_Active() == 1)
+			{
+				if (sti(pchar.GenQuest.LiveRansom.giverIdx) == sti(NPChar.index))
+				{
+					dialog.text = LiveRansom_StatusText();
+					link.l1 = "Я привіз вам капітана.";
+					link.l1.go = "LiveRansom_deliver";
+					link.l2 = "Я відмовляюся від замовлення.";
+					link.l2.go = "LiveRansom_cancel";
+					link.l3 = "Я ще працюю над цим.";
+					link.l3.go = "exit";
+				}
+				else
+				{
+					dialog.text = "Ви вже взяли таке замовлення в іншому місті. Спершу закінчіть його, капітане: два замовлення на живого капітана я вам не дам.";
+					link.l1 = "Ви праві, вибачте.";
+					link.l1.go = "exit";
+				}
+				break;
+			}
+			LiveRansom_TodayOffer(NPChar);
+			if (sti(NPChar.liveRansom.has) == 1)
+			{
+				dialog.text = LiveRansom_OfferText(NPChar);
+				link.l1 = "Беруся. Привезу вам живого капітана.";
+				link.l1.go = "LiveRansom_accept";
+				link.l2 = "Ні, це не для мене.";
+				link.l2.go = "exit";
+			}
+			else
+			{
+				if (sti(NPChar.liveRansom.has) == 2)
+				{
+					dialog.text = "Нині ми ні з ким не воюємо, тож і ловити мені нікого. Зазирніть, коли щось зміниться.";
+				}
+				else
+				{
+					dialog.text = "На сьогодні такого замовлення в мене нема. Загляньте іншим разом.";
+				}
+				link.l1 = "Зрозуміло.";
+				link.l1.go = "exit";
+			}
+		break;
+
+		case "LiveRansom_accept":
+			if (LiveRansom_Accept(NPChar) == 1)
+			{
+				dialog.text = "Домовилися. Пам'ятайте: мені потрібен живий капітан у вашому трюмі, а не мертвий на палубі. Приходьте до мене, щойно він у вас буде.";
+			}
+			else
+			{
+				dialog.text = "Щось не склалося: це замовлення вже не діє.";
+			}
+			link.l1 = "Буде зроблено.";
+			link.l1.go = "exit";
+		break;
+
+		case "LiveRansom_cancel":
+			LiveRansom_Cancel();
+			dialog.text = "Шкода. Я розраховував на вас. Більше мене такими справами не турбуйте, поки не передумаєте.";
+			link.l1 = "Прошу вибачення.";
+			link.l1.go = "exit";
+		break;
+
+		case "LiveRansom_deliver":
+			dialog.text = "Кого ви привели?";
+			qty = 1;
+			for(i=0; i < GetPassengersQuantity(pchar); i++)
+			{
+				cn = GetPassenger(pchar,i);
+				if(cn != -1)
+				{
+					offref = GetCharacter(cn);
+					if(CheckAttribute(offref,"prisoned"))
+					{
+						if(sti(offref.prisoned)==true && GetRemovable(offref))
+						{
+							if ( qty > 7) continue;
+							attrLoc = "l"+qty;
+							link.(attrLoc)    = GetFullName(offref) + " - " + LiveRansom_NationMan(sti(offref.nation)) + ", ранг " + offref.rank + ".";
+							link.(attrLoc).go = "LiveRansom_pick_" + qty;
+							qty++;
+						}
+					}
+				}
+			}
+			if (qty == 1) dialog.text = "У вашому трюмі нікого нема. Спершу візьміть капітана в полон.";
+			link.l99 = "Нікого.";
+			link.l99.go = "exit";
+		break;
+
+		case "LiveRansom_pick_1":
+			LiveRansom_Pick(NPChar, Link, FindPrisonerNum(1));
+		break;
+		case "LiveRansom_pick_2":
+			LiveRansom_Pick(NPChar, Link, FindPrisonerNum(2));
+		break;
+		case "LiveRansom_pick_3":
+			LiveRansom_Pick(NPChar, Link, FindPrisonerNum(3));
+		break;
+		case "LiveRansom_pick_4":
+			LiveRansom_Pick(NPChar, Link, FindPrisonerNum(4));
+		break;
+		case "LiveRansom_pick_5":
+			LiveRansom_Pick(NPChar, Link, FindPrisonerNum(5));
+		break;
+		case "LiveRansom_pick_6":
+			LiveRansom_Pick(NPChar, Link, FindPrisonerNum(6));
+		break;
+		case "LiveRansom_pick_7":
+			LiveRansom_Pick(NPChar, Link, FindPrisonerNum(7));
+		break;
+		// ---- mod live_ransom <--
+
