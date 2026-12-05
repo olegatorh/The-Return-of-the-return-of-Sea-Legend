@@ -47,6 +47,7 @@ public partial class SeaView
                 "seafog" => new SeaFogMod(),
                 "shipcosmetics" => new ShipCosmeticsMod(),
                 "seasurvivors" => new SeaSurvivorsMod(),
+                "rescueop" => new RescueOpMod(),
                 _ => null,
             };
             if (m == null) continue;

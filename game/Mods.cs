@@ -58,7 +58,7 @@ public static class Mods
     public static IEnumerable<ModInfo> Active => All.Where(m => m.Enabled);
 
     /// <summary>The engine modules a mod.ini may name in <c>engine =</c>; implemented by the SeaView partial classes (SeaMods.cs).</summary>
-    public static readonly string[] EngineModules = { "SailingWeather", "SeaFog", "ShipCosmetics", "SeaSurvivors" };
+    public static readonly string[] EngineModules = { "SailingWeather", "SeaFog", "ShipCosmetics", "SeaSurvivors", "RescueOp" };
 
     /// <summary>Old ids of mods that were merged into another one (saves/mods_state.ini, SEADOGS_MODS / SEADOGS_MODCFG, Mod_Config in scripts still name them).</summary>
     static readonly Dictionary<string, string> Aliases = new(StringComparer.OrdinalIgnoreCase) { ["sailing_weather"] = "sea_weather", ["sea_fog"] = "sea_weather" };

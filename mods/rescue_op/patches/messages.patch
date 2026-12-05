@@ -1,0 +1,14 @@
+@@ note: rescue_op: the texts of the log line (map and sea). calendar.c is part of the main program (always loaded), unlike the dialog files, so the function exists on the world map too. The scripts/rescue.c file stays ASCII.
+@@ file: calendar.c
+@@ find: int GetAddingTimeDay(int hour,int minute)
+@@ insert-before:
+string RescueOp_Msg(int id)
+{
+	ref pcRescue = GetMainCharacter();
+	string sIsl = pcRescue.rescueop.islandName;
+	if (id == 1) return "Час вийшов: потерпілі біля острова " + sIsl + " загинули. Замовник у таверні буде засмучений.";
+	if (id == 2) return "Час вийшов: решта потерпілих біля острова " + sIsl + " загинула. Врятованих (" + pcRescue.rescueop.rescued + " чол.) передайте замовнику в порту.";
+	if (id == 3) return "Рятувальна операція: до загибелі потерпілих лишилось днів: " + pcRescue.rescueop.left + ".";
+	return "";
+}
+

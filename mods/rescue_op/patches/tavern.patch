@@ -1,0 +1,92 @@
+@@ note: rescue_op: a tavern keeper reports a wreck (node "rescue_start"), takes the survivors back and pays (node "rescue_pay"). Logic: scripts/rescue.c
+@@ file: DIALOGS/Common_Tavern.c
+@@ find: link.l9.go = "GenNotAtWork";
+@@ insert-after:
+			i = RescueOp_ShowLink(npchar, lastspeak_date);
+			if (i == 1)
+			{
+				link.l_rescue = "Чув, на морі нещодавно сталася біда? Може, потрібна допомога?";
+				link.l_rescue.go = "rescue_start";
+			}
+			if (i == 2)
+			{
+				link.l_rescue = "Щодо рятувальної справи, про яку ми говорили...";
+				link.l_rescue.go = "rescue_start";
+			}
+@@ find: case "quest lines":
+@@ insert-before:
+		case "rescue_start":
+			i = RescueOp_Begin(npchar);
+			sTemp = "потрапив у шторм і переломився надвоє";
+			if (sti(PChar.rescueop.cause) == 0) sTemp = "розбився об рифи";
+			if (sti(PChar.rescueop.cause) == 2) sTemp = "зустрівся з піратами й пішов на дно";
+			if (i == 1)
+			{
+				d.Text = "Лихо, капітане. Корабель нашого міста «" + PChar.rescueop.ship + "» " + sTemp + " біля острова " + PChar.rescueop.islandName + ". Рибалки кажуть, що в хвилях ще тримаються за уламки люди: " + PChar.rescueop.total + " чол. Якщо поспішити й дістатися туди за " + PChar.rescueop.days + " дн., їх можна врятувати. Місто платить " + PChar.rescueop.perhead + " піастрів за кожного врятованого, а за всіх разом - ще " + PChar.rescueop.bonus + ". Візьметеся?";
+				Link.l1 = "Берусь. Курс на " + PChar.rescueop.islandName + ".";
+				Link.l1.go = "rescue_accept";
+				Link.l2 = "Це не для мене.";
+				Link.l2.go = "rescue_decline";
+			}
+			if (i == 2)
+			{
+				d.Text = "Ви вже взялися за справу, капітане: острів " + PChar.rescueop.islandName + ", корабель «" + PChar.rescueop.ship + "». Лишилось " + PChar.rescueop.left + " дн., а ви ще нікого не врятували. Поспішайте, люди довго не протримаються!";
+				Link.l1 = "Я вже в дорозі.";
+				Link.l1.go = "exit";
+				Link.l2 = "Я відмовляюся від цієї справи.";
+				Link.l2.go = "rescue_decline";
+			}
+			if (i == 3)
+			{
+				d.Text = "Ви когось привезли? Врятовано " + PChar.rescueop.rescued + " із " + PChar.rescueop.total + ". Передайте їх мені: за кожного місто платить по " + PChar.rescueop.perhead + " піастрів.";
+				Link.l1 = "Так, передаю врятованих.";
+				Link.l1.go = "rescue_pay";
+				if (PChar.rescueop.state == "active")
+				{
+					Link.l2 = "Ще ні, я повернуся по решту.";
+					Link.l2.go = "exit";
+				}
+			}
+			if (i == 4)
+			{
+				d.Text = "Ви спізнилися, капітане... Море забрало всіх. Що ж, на все воля Божа.";
+				Link.l1 = "Мені дуже шкода.";
+				Link.l1.go = "rescue_close";
+			}
+		break;
+
+		case "rescue_accept":
+			RescueOp_Accept(npchar);
+			d.Text = "Дякую, капітане! Привезіть врятованих сюди, до моєї таверни: тут їх чекають і тут вас винагородять. Не баріться!";
+			Link.l1 = "До зустрічі.";
+			Link.l1.go = "exit";
+		break;
+
+		case "rescue_decline":
+			RescueOp_Decline(npchar);
+			d.Text = "Шкода. Спробую знайти когось іншого.";
+			Link.l1 = "Бувайте.";
+			Link.l1.go = "exit";
+		break;
+
+		case "rescue_pay":
+			i = RescueOp_Pay();
+			if (sti(PChar.rescuelast.all) == 1)
+			{
+				d.Text = "Усі " + PChar.rescuelast.n + " живі! Ви врятували всіх, капітане, місто цього не забуде. Ось " + i + " піастрів, разом із премією.";
+			}
+			else
+			{
+				d.Text = "Дякую й за це. Ви врятували " + PChar.rescuelast.n + " із " + PChar.rescuelast.total + ", по " + PChar.rescuelast.perhead + " піастрів за кожного: разом " + i + ". Решта, на жаль, загинули.";
+			}
+			Link.l1 = "Радий був допомогти.";
+			Link.l1.go = "exit";
+		break;
+
+		case "rescue_close":
+			RescueOp_Close();
+			d.Text = "Не картайте себе. Ви зробили все, що могли.";
+			Link.l1 = "Бувайте.";
+			Link.l1.go = "exit";
+		break;
+
