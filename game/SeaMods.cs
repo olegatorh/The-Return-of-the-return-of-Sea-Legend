@@ -9,7 +9,7 @@ namespace SeaDogs;
 /// <summary>
 /// The sea side of the mod system (docs/MODDING.md): <see cref="SeaMod"/> is a C# engine module that a mod switches on with <c>engine = Name</c> in its mod.ini.
 /// SeaView calls a few hooks (per frame, wave heel of a ship, ship displacement, visibility of a ship, a ship was built); a module overrides what it needs.
-/// The modules shipped with the port: SailingWeather (SeaModWeather.cs), SeaFog (SeaModFog.cs), ShipCosmetics (SeaModCosmetics.cs).
+/// The modules shipped with the port: SailingWeather (SeaModWeather.cs), SeaFog (SeaModFog.cs), ShipCosmetics (SeaModCosmetics.cs), SeaSurvivors (SeaModSurvivors.cs).
 /// </summary>
 public partial class SeaView
 {
@@ -46,6 +46,7 @@ public partial class SeaView
                 "sailingweather" => new SailingWeatherMod(),
                 "seafog" => new SeaFogMod(),
                 "shipcosmetics" => new ShipCosmeticsMod(),
+                "seasurvivors" => new SeaSurvivorsMod(),
                 _ => null,
             };
             if (m == null) continue;

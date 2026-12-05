@@ -69,6 +69,7 @@ engine = SeaFog        ; необов'язково: C#-модулі рушія (
 | `sailing_weather` | Живий вітер: напрям повільно «гуляє» (до ±0,55 рад), поривчастий вітер (±20 %, у шторм більше), корабель кренить від вітру й зноситься боком (дрейф), у сильний вітер (≥ 15) повні вітрила рвуться (оригінальний шторм-урон лишається як був) | `WindShift`, `ShiftMax`, `ShiftRate`, `Gusts`, `Heel`, `Leeway`, `GaleSpeed`, `GaleTear` |
 | `sea_fog` | Туман на морі: час від часу набігає, небо й вода густішають, кораблі далі за видимість (320 м) не видно ні на екрані, ні на мінікарті | `FogChance`, `CheckSeconds`, `MinSeconds`, `MaxSeconds`, `FadeSeconds`, `Visibility`, `FogDensity`, `NoStorm`, `ForceFog` |
 | `ship_cosmetics` | **F7** на морі: панель «Фарбування корабля» (колір корпусу, колір вітрил, прапор). Вибір зберігається разом із грою | немає |
+| `sea_survivors` | Коли корабель тоне, частина екіпажу плаває у воді (~4 хв); ваш корабель, що підійшов ближче, піднімає їх: +1 до екіпажу за матроса | `Rate`, `MaxPerShip`, `MinCrew`, `Seconds`, `PickupLength`, `Hostile` |
 
 `sailing_weather` складається зі скрипта (`scripts/wind.c`: заміна `Whr_OnWindChange` додає до вітру зсув і пориви) і модуля `SailingWeather`
 (рахує зсув, пориви, крен, дрейф). Вітер, який бачать усі (вітрила, швидкість, стрілка на HUD, небо, трава), — це `Weather.Wind.*`, тож швидкість
@@ -81,9 +82,9 @@ engine = SeaFog        ; необов'язково: C#-модулі рушія (
 
 * `StormScript.Tests/ModTests.cs`: заміна функції, перемога мода з більшим `priority`, стійкість заміни до пізнього сегмента, заміна файла в `#include` / `LoadSegment`,
   `#event_handler` у моді.
-* `run_tests.ps1 -Smoke -Sea`: сценарії `mods_script` (тимчасовий мод `zz_test`: заміна функції, `Mod_Config`, `init`), `mods_off`, `mods_wind`, `mods_fog`, `mods_paint`.
+* `run_tests.ps1 -Smoke -Sea`: сценарії `mods_script` (тимчасовий мод `zz_test`: заміна функції, `Mod_Config`, `init`), `mods_off`, `mods_wind`, `mods_fog`, `mods_paint`, `mods_survivors`.
 * Змінні середовища для тестів: `SEADOGS_NOMODS=1` (жодного мода), `SEADOGS_MODS=a,b` (рівно ці), `SEADOGS_MODCFG="id.Ключ=значення;..."`, `SEADOGS_MODLOG=1`
-  (докладний лог), `SEADOGS_FOG=1` (туман завжди), `SEADOGS_PAINT="корпус;вітрила;прапор"` (пофарбувати корабель героя).
+  (докладний лог), `SEADOGS_FOG=1` (туман завжди), `SEADOGS_PAINT="корпус;вітрила;прапор"` (пофарбувати корабель героя), `SEADOGS_SURVIVORS_SINK=1` (потопити першого ворога), `SEADOGS_SURVIVORS_NEAR=1` (плавці біля носа гравця).
 
 ## Відомі обмеження
 
