@@ -1317,10 +1317,10 @@ if ($Smoke -or $Sea) {
     Remove-Item $tp -Recurse -Force
     # the Mods page of the main menu: opens from the button, the switch is saved to the options folder and read at the next start
     Remove-Item "$env:SEADOGS_OPTIONS_DIR\mods_state.ini" -ErrorAction SilentlyContinue
-    $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODSCREEN_TOGGLE = 'sea_fog'
-    $fail += Invoke-Godot 'mods_menu' @('--click=B_MODS@250', '--shot-frame=400') 120 @('[modscreen] opened: ', 'sea_fog -> off, saved')
+    $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODSCREEN_TOGGLE = 'sea_weather'
+    $fail += Invoke-Godot 'mods_menu' @('--click=B_MODS@250', '--shot-frame=400') 120 @('[modscreen] opened: ', 'sea_weather -> off, saved')
     Remove-Item Env:SEADOGS_MODSCREEN_TOGGLE
-    $fail += Invoke-Godot 'mods_state' @('--shot-frame=80') 120 @('[mods] sea_fog: off', '[mods] sea_survivors: on')
+    $fail += Invoke-Godot 'mods_state' @('--shot-frame=80') 120 @('[mods] sea_weather: off', '[mods] sea_survivors: on')
     Remove-Item "$env:SEADOGS_OPTIONS_DIR\mods_state.ini" -ErrorAction SilentlyContinue
     $env:SEADOGS_NOMODS = '1'
     $env:SEADOGS_NOMODS = ''
@@ -1330,17 +1330,22 @@ if ($Sea) {
         $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODLOG = '1'
         $ms = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450', '--sail=+1@700', '--sail=+1@705')
         # living wind: the wind veers and gusts (offset / factor in the log), the ship heels away from the wind
-        $env:SEADOGS_MODS = 'sailing_weather'; $env:SEADOGS_MODCFG = 'sailing_weather.ShiftRate=0.15;sailing_weather.ShiftMax=1.2;sailing_weather.Heel=0.3'
-        $fail += Invoke-Godot 'mods_wind' ($ms + @('--shot-frame=3300')) 300 @('[mods] sailing_weather: 1/1 scripts loaded', '[mod:sailing_weather] wind base', 'beam', 'heel')
+        $env:SEADOGS_MODS = 'sea_weather'; $env:SEADOGS_MODCFG = 'sea_weather.Fog=0;sea_weather.ShiftRate=0.15;sea_weather.ShiftMax=1.2;sea_weather.Heel=0.3'
+        $fail += Invoke-Godot 'mods_wind' ($ms + @('--shot-frame=3300')) 300 @('[mods] sea_weather: 1/1 scripts loaded', '[mod:sea_weather] wind base', 'beam', 'heel')
         # fog: forced, visibility 80 m: the French squadron (placed 100-250 m away) is lost in the fog, "N ship(s) lost in the fog"
-        $env:SEADOGS_MODS = 'sea_fog'; $env:SEADOGS_FOG = '1'; $env:SEADOGS_MODCFG = 'sea_fog.Visibility=80;sea_fog.FadeSeconds=3'; $env:SEADOGS_PLAYERHP = '9000'
+        $env:SEADOGS_MODS = 'sea_weather'; $env:SEADOGS_FOG = '1'; $env:SEADOGS_MODCFG = 'sea_weather.Wind=0;sea_weather.Visibility=80;sea_weather.FadeSeconds=3'; $env:SEADOGS_PLAYERHP = '9000'
         $fg = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450', '--sail=+1@700', '--seapos=-600,-101,4.71@720', '--ctl=BI_MapEnter@1000', '--ctl=BI_MapEnter@1100', '--mappos=-193,768,0@1200', '--act@1250', '--seapos=-110,100,0@2400', '--duel@2450', '--shot-frame=2800')
         $fail += Invoke-Godot 'mods_fog' $fg 400 @('fog banks', 'ship(s) lost in the fog')
         Remove-Item Env:SEADOGS_FOG, Env:SEADOGS_PLAYERHP
-        # cosmetics: paint job through the test hook, F7 opens the panel
-        $env:SEADOGS_MODS = 'ship_cosmetics'; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_PAINT = '205,95,80;100,140,220;3'; $env:SEADOGS_SEACAM = '34,0.2,0.75'
-        $fail += Invoke-Godot 'mods_paint' ($ms + @('--key=F7@1500', '--shot-frame=2600')) 300 @("hull '205,95,80', sails '100,140,220', flag '3'")
-        Remove-Item Env:SEADOGS_PAINT, Env:SEADOGS_SEACAM, Env:SEADOGS_MODLOG
+        # cosmetics (the mod lives in the SHIPYARD, not at sea): the "Cosmetics" button of the ship menu opens the page, real clicks pick hull / sails / flag, the ship attributes are written
+        $env:SEADOGS_MODS = 'ship_cosmetics'; $env:SEADOGS_MODCFG = ''
+        $yp = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@400', '--call=LaunchShipyard(#Esteban+Castillo)@500', '--key=Enter@560', '--mouse=COSMETICS_BUTTON@620',
+                '--mouse=COS_HULL_2@720', '--mouse=COS_SAILS_3@740', '--mouse=COS_FLAG_6@760', '--dump=Characters[0].Ship.modHull@800', '--dump=Characters[0].Ship.modSails@800', '--dump=Characters[0].Ship.modFlag@800', '--key=Escape@850', '--shot-frame=900')
+        $fail += Invoke-Godot 'yard_paint' $yp 200 @('[cosmetics] page opened', '[cosmetics] page closed: hull ''205,95,80''', "modHull = '205,95,80'", "modSails = '100,140,220'", "modFlag = '3'", 'modHull = "205,95,80"', 'modFlag = "3"')
+        # the saved attributes paint the ship when the sea builds it (ShipBuilt hook); F7 no longer opens anything at sea
+        $env:SEADOGS_SEACAM = '34,0.2,0.75'
+        $fail += Invoke-Godot 'yard_paint_sea' ($ms[0..1] + @('--set=Characters[0].Ship.modHull=205,95,80@310', '--set=Characters[0].Ship.modSails=100,140,220@310', '--set=Characters[0].Ship.modFlag=3@310') + $ms[2..($ms.Count - 1)] + @('--key=F7@1500', '--shot-frame=2600')) 300 @("hull '205,95,80', sails '100,140,220', flag '3'")
+        Remove-Item Env:SEADOGS_SEACAM, Env:SEADOGS_MODLOG
         # survivors: a sunk ship leaves swimmers (test hook sinks the first enemy), the player's ship (reach 3 lengths) takes them aboard: crew + 1
         $env:SEADOGS_MODS = 'sea_survivors'; $env:SEADOGS_MODCFG = 'sea_survivors.PickupLength=3;sea_survivors.CaptainServiceChance=1'; $env:SEADOGS_SURVIVORS_CAPTAIN = '1'; $env:SEADOGS_SURVIVORS_SINK = '1'; $env:SEADOGS_SURVIVORS_NEAR = '1'; $env:SEADOGS_PLAYERHP = '9000'
         $fail += Invoke-Godot 'mods_survivors' ($fg[0..($fg.Count - 4)] + @('--shot-frame=2000')) 400 @('survivors swim in the water, the captain among them', 'a sailor is taken aboard', 'a captain is taken aboard, outcome 4', '[mod] survivor: a sailor')
