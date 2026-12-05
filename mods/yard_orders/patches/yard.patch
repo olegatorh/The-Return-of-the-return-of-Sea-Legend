@@ -1,0 +1,49 @@
+@@ note: Замовлення верфі: відповідь у вузлі "shipyard" спільного діалогу верфей і вузли yo_*, що викликають YardOrd_Dialog (scripts/yard_orders.c)
+@@ file: DIALOGS/Common_shipyard.c
+@@ find: Link.l4.go = "ShipStock";
+@@ insert-after:
+			Link.l4a = "Є замовлення для мене?";
+			Link.l4a.go = "yo_start";
+@@ find: case "ShipStock":
+@@ insert-before:
+		case "yo_start":
+			Dialog.snd = "voice\ROMU\ROMU006";
+			YardOrd_Dialog(NPChar, Link, d);
+		break;
+
+		case "yo_accept":
+			YardOrd_Dialog(NPChar, Link, d);
+		break;
+
+		case "yo_cancel_ask":
+			YardOrd_Dialog(NPChar, Link, d);
+		break;
+
+		case "yo_cancel":
+			YardOrd_Dialog(NPChar, Link, d);
+		break;
+
+		case "yo_deliver":
+			YardOrd_Dialog(NPChar, Link, d);
+		break;
+
+		case "yo_pick_1":
+			YardOrd_Dialog(NPChar, Link, d);
+		break;
+
+		case "yo_pick_2":
+			YardOrd_Dialog(NPChar, Link, d);
+		break;
+
+		case "yo_pick_3":
+			YardOrd_Dialog(NPChar, Link, d);
+		break;
+
+		case "yo_do":
+			YardOrd_Dialog(NPChar, Link, d);
+		break;
+
+		case "yo_do_cargo":
+			YardOrd_Dialog(NPChar, Link, d);
+		break;
+
