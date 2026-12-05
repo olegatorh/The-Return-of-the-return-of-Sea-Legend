@@ -1,4 +1,4 @@
-// Mod "Sailing weather": replaces the original Whr_OnWindChange (PROGRAM\Weather\WhrWeather.c), which writes Weather.Wind.Angle / Speed every frame:
+// Mod "Sea weather" (living wind part): replaces the original Whr_OnWindChange (PROGRAM\Weather\WhrWeather.c), which writes Weather.Wind.Angle / Speed every frame:
 // the original wobble is kept, the mod adds the slow veering of the wind (Mod_WindAngle, radians) and the gusts (Mod_WindFactor, a multiplier).
 // Both come from the engine module SailingWeather; without it they are 0 and 1, so the wind is the original one.
 void Whr_OnWindChange()

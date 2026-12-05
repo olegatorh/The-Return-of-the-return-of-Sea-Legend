@@ -58,7 +58,11 @@ public static class Mods
     /// <summary>The engine modules a mod.ini may name in <c>engine =</c>; implemented by the SeaView partial classes (SeaMods.cs).</summary>
     public static readonly string[] EngineModules = { "SailingWeather", "SeaFog", "ShipCosmetics", "SeaSurvivors" };
 
-    public static ModInfo? Find(string id) => All.FirstOrDefault(m => m.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+    /// <summary>Old ids of mods that were merged into another one (saves/mods_state.ini, SEADOGS_MODS / SEADOGS_MODCFG, Mod_Config in scripts still name them).</summary>
+    static readonly Dictionary<string, string> Aliases = new(StringComparer.OrdinalIgnoreCase) { ["sailing_weather"] = "sea_weather", ["sea_fog"] = "sea_weather" };
+    static string Canon(string id) => Aliases.TryGetValue(id.Trim(), out var n) ? n : id.Trim();
+
+    public static ModInfo? Find(string id) { id = Canon(id); return All.FirstOrDefault(m => m.Id.Equals(id, StringComparison.OrdinalIgnoreCase)); }
     public static bool IsEnabled(string id) => Find(id) is { Enabled: true };
     public static string ModsDir = "";
 
@@ -73,7 +77,12 @@ public static class Mods
         StatePath = Path.Combine(dir, "mods_state.ini");
         if (!File.Exists(StatePath)) return;
         if (IniFile.Load(StatePath, utf8: true).Get("enabled") is { } sec)
-            foreach (var (k, v) in sec.Lines) State[k] = v.Trim() is not ("0" or "false" or "off" or "no");
+            foreach (var (k, v) in sec.Lines)
+            {
+                bool on = v.Trim() is not ("0" or "false" or "off" or "no");
+                if (Aliases.ContainsKey(k)) State.TryAdd(Canon(k), on);                          // an old id: counts unless the new id is named too
+                else State[k] = on;
+            }
     }
 
     /// <summary>The player switches a mod on / off: remembered in the state file, takes effect at the next start of the game.</summary>
@@ -113,7 +122,7 @@ public static class Mods
         LoadState(portDir);
         ModsDir = Path.Combine(portDir, "mods");
         bool off = System.Environment.GetEnvironmentVariable("SEADOGS_NOMODS") != null || settings?.Get("mods")?.Get("Enabled")?.Trim() == "0";
-        var only = System.Environment.GetEnvironmentVariable("SEADOGS_MODS")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var only = System.Environment.GetEnvironmentVariable("SEADOGS_MODS")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)?.Select(Canon).ToArray();
         if (Directory.Exists(ModsDir))
             foreach (var dir in Directory.GetDirectories(ModsDir).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
             {
@@ -152,7 +161,7 @@ public static class Mods
                 foreach (var kv in (System.Environment.GetEnvironmentVariable("SEADOGS_MODCFG") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 {
                     int dot = kv.IndexOf('.'), eq = kv.IndexOf('=');
-                    if (dot < 0 || eq < dot || !kv.Substring(0, dot).Equals(id, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (dot < 0 || eq < dot || !Canon(kv.Substring(0, dot)).Equals(id, StringComparison.OrdinalIgnoreCase)) continue;
                     m.Config ??= new IniFile.Section("config");
                     m.Config.Lines.Insert(0, (kv.Substring(dot + 1, eq - dot - 1).Trim(), kv.Substring(eq + 1).Trim()));
                 }

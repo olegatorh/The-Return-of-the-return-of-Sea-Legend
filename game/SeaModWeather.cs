@@ -12,28 +12,31 @@ public partial class SeaView
     /// Mod module "SailingWeather": the wind lives. It veers slowly and blows in gusts (the module computes the offsets, the mod's script scripts/wind.c replaces the original
     /// Whr_OnWindChange and adds them to Weather.Wind.Angle / Speed, which the script, the sails, the HUD wind pointer, the sky and the grass all read, so the ship speeds and the sail trim follow by themselves); a ship heels away from the wind in proportion to its sails and
     /// slides sideways (leeway) when the wind comes from the side; in a gale (outside a storm, which the original script already handles) full sails tear.
-    /// Settings (mod.ini [config]): WindShift, ShiftMax (rad), ShiftRate (rad/s), Gusts, Heel (rad), Leeway (knots), GaleSpeed, GaleTear.
+    /// Settings (mod.ini [config] of the mod "sea_weather", which also holds the fog): Wind (1/0 master switch of this part), WindShift, ShiftMax (rad), ShiftRate (rad/s), Gusts, Heel (rad), Leeway (knots), GaleSpeed, GaleTear.
     /// </summary>
     sealed class SailingWeatherMod : SeaMod
     {
         float time, angOff, angTarget, nextShift = 20f, phase1, phase2, speedFactor = 1f, curAng, curSpd, logT;
-        bool shift, tear;
+        bool shift, tear, on = true;
         float shiftMax, shiftRate, gusts, heelMax, leeway, galeSpeed;
         readonly Random rnd = new();
 
         public override void Start()
         {
+            // the script part (scripts/wind.c) calls these every frame: with the wind part off they give the original wind (offset 0, factor 1)
+            Sea.it.HostFunctions["mod_windangle"] = _ => V.Float(angOff);
+            Sea.it.HostFunctions["mod_windfactor"] = _ => V.Float(speedFactor);
+            on = B("Wind", true);
+            if (!on) { Log("wind part off (Wind = 0)"); return; }
             shift = B("WindShift", true); shiftMax = C("ShiftMax", 0.55f); shiftRate = C("ShiftRate", 0.015f);
             gusts = C("Gusts", 0.2f); heelMax = C("Heel", 0.16f); leeway = C("Leeway", 1.4f); galeSpeed = C("GaleSpeed", 15f); tear = B("GaleTear", true);
             phase1 = (float)rnd.NextDouble() * 6.28f; phase2 = (float)rnd.NextDouble() * 6.28f;
-            // the script mod part (scripts/wind.c) asks for the offsets every frame
-            Sea.it.HostFunctions["mod_windangle"] = _ => V.Float(angOff);
-            Sea.it.HostFunctions["mod_windfactor"] = _ => V.Float(speedFactor);
             Log($"wind shift {(shift ? "on" : "off")} (±{shiftMax:0.00} rad, {shiftRate:0.000} rad/s), gusts {gusts:0.00}, heel {heelMax:0.00} rad, leeway {leeway:0.0} kn, gale from {galeSpeed:0} ({(tear ? "tears sails" : "no damage")})");
         }
 
         public override void Tick(float dt)
         {
+            if (!on) return;
             if (!Sea.Active || Sea.WeatherAttr is not { } w) { angOff = 0f; speedFactor = 1f; curSpd = 0f; return; }          // no sea: the wind is the original one, ships in port do not heel
             dt = Math.Min(dt, 0.1f);
             time += dt;
@@ -65,7 +68,7 @@ public partial class SeaView
 
         public override float Heel(ShipRt s)
         {
-            if (s.Dying || s.Aground || curSpd <= 0f) return 0f;
+            if (!on || s.Dying || s.Aground || curSpd <= 0f) return 0f;
             float target = -heelMax * Beam(s) * WindK * (0.2f + 0.8f * s.Sail);                 // leeward side down
             s.ModHeel += (target - s.ModHeel) * Math.Min(1f, Sea.rockDt * 1.2f);
             return s.ModHeel;
@@ -73,7 +76,7 @@ public partial class SeaView
 
         public override void Displace(ShipRt s, ref float nx, ref float nz, float dt)
         {
-            if (leeway <= 0f || s.Dying || s.Aground || curSpd <= 0f) return;
+            if (!on || leeway <= 0f || s.Dying || s.Aground || curSpd <= 0f) return;
             float kn = leeway * Beam(s) * WindK * (0.15f + 0.85f * s.Sail);
             float ms = kn * KnotsToMs;
             nx += MathF.Cos(s.Ay) * ms * dt; nz += -MathF.Sin(s.Ay) * ms * dt;                  // to the ship's right = (cos, -sin)
