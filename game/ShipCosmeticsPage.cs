@@ -25,6 +25,17 @@ public static class ShipLooks
         ("За державою (оригінал)", ""), ("Англія", "1"), ("Франція", "2"), ("Іспанія", "4"), ("Голландія", "0"), ("Піратський (чорний)", "5"), ("Червоний прапор (без пощади)", "3"),
     };
 
+    // the cloth patterns of the original sail dialog ("I'd like to change the sails": BattleInterface.c procGetSailTextureData): default, plain white, 16 pirate emblems (parus_pirate0..15), each also torn (parus_pirate_torn0..15).
+    // The choice is kept where the script reads it: Characters[0].Viper_SailsType ("plain" | "plain_white" | "black" | "torn") and Viper_SailsNum; it applies to the whole squadron.
+    public static readonly string[] Emblems =
+    {
+        "Генрі Евері", "Джека Рекгема", "Одноокого Джека", "Берегового Братства", "Веселий Роджер", "Роджер з банданою", "Чорний Барт", "Чорна Борода",
+        "Томас Тью", "Стід Бонет", "Річард Уорлі", "Чорний Барт 2", "Емануель Вінн", "Час Джейка", "Здобич Джейка", "Власний знак",
+    };
+    // value: "" default, "white", "e<n>" emblem n (torn or not is a separate switch of the page)
+    public static readonly (string name, string value)[] Patterns =
+        new[] { ("Стандартні (оригінал)", ""), ("Прості білі", "white") }.Concat(Emblems.Select((n, i) => (n, "e" + i))).ToArray();
+
     public static Color? ParseColor(string? v)
     {
         if (string.IsNullOrWhiteSpace(v)) return null;
@@ -91,7 +102,9 @@ public partial class ShipCosmeticsPage : Control
     bool dragging;
     readonly Dictionary<string, Label> captions = new();
     readonly Dictionary<string, List<(Button b, string value)>> rows = new();
-    static readonly (string field, string caption, string tag)[] Fields = { ("modHull", "Корпус", "HULL"), ("modSails", "Вітрила", "SAILS"), ("modFlag", "Прапор", "FLAG") };
+    static readonly (string field, string caption, string tag)[] Fields = { ("modHull", "Корпус", "HULL"), ("modSails", "Колір вітрил", "SAILS"), ("pattern", "Малюнок вітрил", "PAT"), ("modFlag", "Прапор", "FLAG") };
+    bool torn;                  // the emblem is chosen torn (parus_pirate_torn<n>)
+    Button? tornButton;
 
     public ShipCosmeticsPage(Attr chr, Action onClose)
     {
@@ -99,9 +112,16 @@ public partial class ShipCosmeticsPage : Control
         Name = "ShipCosmeticsPage";
     }
 
-    string Cur(string field) => chr.Find("Ship." + field, false)?.Value ?? "";
+    Attr? Player => SeaView.Current?.PlayerChar;
 
-    static (string name, string value)[] Presets(string field) => field == "modHull" ? ShipLooks.Hulls : field == "modSails" ? ShipLooks.Sails : ShipLooks.Flags;
+    string Cur(string field)
+    {
+        if (field != "pattern") return chr.Find("Ship." + field, false)?.Value ?? "";
+        string type = Player?.Find("Viper_SailsType", false)?.Value ?? "";
+        return type == "plain_white" ? "white" : type is "black" or "torn" ? "e" + (int)Conv.ParseFloatPrefix(Player?.Find("Viper_SailsNum", false)?.Value ?? "0") : "";
+    }
+
+    static (string name, string value)[] Presets(string field) => field == "modHull" ? ShipLooks.Hulls : field == "modSails" ? ShipLooks.Sails : field == "pattern" ? ShipLooks.Patterns : ShipLooks.Flags;
 
     public override void _Ready()
     {
@@ -130,45 +150,55 @@ public partial class ShipCosmeticsPage : Control
         panel.AddChild(Text("Тягніть мишею, щоб обертати", 16, 372, 250, 18, new Color(0.75f, 0.75f, 0.8f), 12, true));
 
         // ---- the three choices
-        float y = 78;
+        torn = (Player?.Find("Viper_SailsType", false)?.Value ?? "") == "torn";
+        var tops = new Dictionary<string, float> { ["modHull"] = 78, ["modSails"] = 138, ["pattern"] = 198, ["modFlag"] = 298 };
         foreach (var (field, caption, tag) in Fields)
         {
-            panel.AddChild(Text(caption, 284, y, 300, 24, Gold, 20, false));
+            float y = tops[field];
+            var head = Text("", 284, y, 300, 22, Gold, 17, false);
+            captions[field] = head;
+            panel.AddChild(head);
             var items = Presets(field);
             var list = new List<(Button, string)>();
-            bool flag = field == "modFlag";
-            float bw = flag ? 38 : 32, bh = flag ? 28 : 32, gap = 4;
+            bool flag = field == "modFlag", pat = field == "pattern";
+            float bw = flag ? 38 : pat ? 26 : 32, bh = flag ? 28 : pat ? 26 : 32, gap = 4;
+            int perRow = pat ? 10 : 99;
             for (int i = 0; i < items.Length; i++)
             {
                 var b = Swatch(field, items[i].value, flag, i == 0);
                 b.Name = $"COS_{tag}_{i}";
-                b.Position = new Vector2(284 + i * (bw + gap), y + 28);
+                b.Position = new Vector2(284 + i % perRow * (bw + gap), y + 24 + i / perRow * (bh + gap));
                 b.Size = new Vector2(bw, bh);
                 int idx = i;
                 b.Pressed += () => Choose(field, items[idx].value);
-                b.MouseEntered += () => captions[field].Text = items[idx].name;
+                b.MouseEntered += () => ShowCaption(field, items[idx].name);
                 b.MouseExited += () => ShowCaption(field);
-                b.FocusEntered += () => captions[field].Text = items[idx].name;
+                b.FocusEntered += () => ShowCaption(field, items[idx].name);
                 b.FocusExited += () => ShowCaption(field);
                 panel.AddChild(b);
                 list.Add((b, items[i].value));
             }
             rows[field] = list;
-            var lab = Text("", 284, y + 28 + bh + 4, 300, 20, Colors.White, 15, false);
-            captions[field] = lab;
-            panel.AddChild(lab);
-            y += 98;
+            if (pat)
+            {
+                // "torn" switch: the chosen emblem is the torn cloth (parus_pirate_torn<n>); sits at the end of the second row of the grid
+                tornButton = MakeButton("Подерті", 284 + 8 * (bw + gap), y + 24 + (bw + gap), 56, 26, "COS_TORN");
+                tornButton.AddThemeFontSizeOverride("font_size", 13);
+                tornButton.Pressed += () => { torn = !torn; if (Cur("pattern").StartsWith('e')) Choose("pattern", Cur("pattern")); else Refresh("pattern"); };
+                panel.AddChild(tornButton);
+                panel.AddChild(Text("Малюнок вітрил діє на всю ескадру", 284, y + 24 + 2 * (bw + gap), 300, 16, new Color(0.75f, 0.75f, 0.8f), 12, false));
+            }
         }
 
         var reset = MakeButton("Скинути все", 284, 372, 140, 32, "COS_RESET");
-        reset.Pressed += () => { foreach (var (f, _, _) in Fields) Choose(f, ""); };
+        reset.Pressed += () => { torn = false; foreach (var (f, _, _) in Fields) Choose(f, ""); };
         panel.AddChild(reset);
         var ok = MakeButton("Готово", 444, 372, 140, 32, "COS_OK");
         ok.Pressed += Close;
         panel.AddChild(ok);
         foreach (var (f, _, _) in Fields) { Refresh(f); ShowCaption(f); }
         (rows["modHull"].FirstOrDefault(r => r.value == Cur("modHull")).b ?? ok).GrabFocus();
-        GD.Print($"[cosmetics] page opened for {chr.Find("id", false)?.Value}: hull '{Cur("modHull")}', sails '{Cur("modSails")}', flag '{Cur("modFlag")}', preview {(preview != null ? "yes" : "no")}");
+        GD.Print($"[cosmetics] page opened for {chr.Find("id", false)?.Value}: hull '{Cur("modHull")}', sails '{Cur("modSails")}', pattern '{Cur("pattern")}'{(torn ? " torn" : "")}, flag '{Cur("modFlag")}', preview {(preview != null ? "yes" : "no")}");
     }
 
     string TypeName(int ti)
@@ -242,6 +272,8 @@ public partial class ShipCosmeticsPage : Control
                 b.AddChild(new TextureRect { Texture = at, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale, MouseFilter = MouseFilterEnum.Ignore, Position = new Vector2(3, 3), Size = new Vector2(32, 22) });
             }
         }
+        if (field == "pattern" && !original)
+            b.AddChild(new TextureRect { Name = "tex", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale, MouseFilter = MouseFilterEnum.Ignore, Position = new Vector2(2, 2), Size = new Vector2(22, 22), Texture = PatternTexture(value, false) });
         if (original)
         {
             b.Text = "×"; b.AddThemeFontSizeOverride("font_size", 20);
@@ -250,13 +282,25 @@ public partial class ShipCosmeticsPage : Control
         return b;
     }
 
+    /// <summary>The thumbnail of a cloth pattern: the plain white cloth or the emblem sail (torn or whole).</summary>
+    static ImageTexture? PatternTexture(string value, bool torn) =>
+        value == "white" ? GameAssets.Texture("ships\\parus_common.tga")
+        : value.StartsWith('e') && int.TryParse(value.AsSpan(1), out int n) ? GameAssets.Texture($"ships\\parus_pirate{(torn ? "_torn" : "")}{n}.tga") : null;
+
     void Refresh(string field)
     {
         string cur = Cur(field);
+        if (field == "pattern" && tornButton != null)
+        {
+            bool emblem = cur.StartsWith('e');
+            tornButton.Text = torn ? "Подерті ✓" : "Подерті";
+            tornButton.Modulate = emblem || cur.Length == 0 ? Colors.White : new Color(1f, 1f, 1f, 0.6f);
+            foreach (var (pb, pv) in rows[field]) if (pb.GetNodeOrNull<TextureRect>("tex") is { } tr && pv.StartsWith('e')) tr.Texture = PatternTexture(pv, torn);
+        }
         foreach (var (b, value) in rows[field])
         {
             bool sel = value == cur;
-            Color? col = field == "modFlag" ? null : ShipLooks.ParseColor(value);
+            Color? col = field == "modFlag" || field == "pattern" ? null : ShipLooks.ParseColor(value);
             Color bg = col ?? new Color(0.12f, 0.16f, 0.38f);
             StyleBoxFlat Style(Color border, int w) { var s = new StyleBoxFlat { BgColor = bg, BorderColor = border }; s.SetBorderWidthAll(w); return s; }
             b.AddThemeStyleboxOverride("normal", Style(sel ? Gold : new Color(0.1f, 0.1f, 0.15f), sel ? 3 : 1));
@@ -266,20 +310,32 @@ public partial class ShipCosmeticsPage : Control
         }
     }
 
-    void ShowCaption(string field)
+    /// <summary>The header of a row: the title and the name of the item under the cursor (or of the chosen one).</summary>
+    void ShowCaption(string field, string? hover = null)
     {
         string cur = Cur(field);
         var items = Presets(field);
-        string name = items.FirstOrDefault(i => i.value == cur).name ?? (cur.Length > 0 ? cur : items[0].name);
-        captions[field].Text = name;
+        string name = hover ?? items.FirstOrDefault(i => i.value == cur).name ?? (cur.Length > 0 ? cur : items[0].name);
+        if (hover == null && field == "pattern" && cur.StartsWith('e') && torn) name += " (подерті)";
+        captions[field].Text = $"{Fields.First(f => f.field == field).caption}: {name}";
     }
 
     void Choose(string field, string value)
     {
-        chr.Find("Ship." + field, true)!.Value = value;
+        if (field == "pattern") ChoosePattern(value);
+        else chr.Find("Ship." + field, true)!.Value = value;
         preview?.Reapply();
         Refresh(field); ShowCaption(field);
-        GD.Print($"[cosmetics] {chr.Find("id", false)?.Value}: {field} = '{value}'");
+        GD.Print($"[cosmetics] {chr.Find("id", false)?.Value}: {field} = '{value}'{(field == "pattern" && torn ? " torn" : "")}");
+    }
+
+    /// <summary>The same attributes the original sail dialog sets on the player's character, so the script's procGetSailTextureData and old saves keep working.</summary>
+    void ChoosePattern(string value)
+    {
+        if (Player is not { } pc) return;
+        if (value == "") pc.Find("Viper_SailsType", true)!.Value = "plain";
+        else if (value == "white") pc.Find("Viper_SailsType", true)!.Value = "plain_white";
+        else if (int.TryParse(value.AsSpan(1), out int n)) { pc.Find("Viper_SailsType", true)!.Value = torn ? "torn" : "black"; pc.Find("Viper_SailsNum", true)!.Value = n.ToString(); }
     }
 
     /// <summary>Test hook of the interface scenarios: press a control of the page by name (COS_HULL_2, COS_FLAG_3, COS_OK ...).</summary>
@@ -289,7 +345,7 @@ public partial class ShipCosmeticsPage : Control
     {
         IsOpen = false;
         preview = null;
-        GD.Print($"[cosmetics] page closed: hull '{Cur("modHull")}', sails '{Cur("modSails")}', flag '{Cur("modFlag")}'");
+        GD.Print($"[cosmetics] page closed: hull '{Cur("modHull")}', sails '{Cur("modSails")}', pattern '{Cur("pattern")}'{(torn ? " torn" : "")}, flag '{Cur("modFlag")}'");
         QueueFree();
         onClose();
     }

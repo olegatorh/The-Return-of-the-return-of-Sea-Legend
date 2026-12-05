@@ -167,7 +167,10 @@ public partial class DialogView : Control
         // the script rewrites Dialog.Text / Dialog.Links when it handles a node: rebuild the view whenever they change
         string t = Ent.Root.Get("Text")?.Value ?? "";
         var ls = Ent.Root.Get("Links");
-        var items = ls == null ? new List<(string text, string go)>() : ls.Children.Select(c => (text: c.Value ?? "", go: c.Get("go")?.Value ?? "")).ToList();
+        var all = ls == null ? new List<(string text, string go)>() : ls.Children.Select(c => (text: c.Value ?? "", go: c.Get("go")?.Value ?? "")).ToList();
+        // answers that a mod moved elsewhere are not shown (the rest are numbered again); shown[k] = index of the k-th shown answer in Dialog.Links
+        shown = Enumerable.Range(0, all.Count).Where(i => !SeaView.HidesDialogAnswer(all[i].go)).ToList();
+        var items = shown.Select(i => all[i]).ToList();
         string sig = t + "|" + string.Join("|", items.Select(i => i.text + ">" + i.go));
         if (sig == signature) return;
         signature = sig;
@@ -218,12 +221,16 @@ public partial class DialogView : Control
             if (c is Button b) b.AddThemeColorOverride("font_color", i++ == sel ? new Color(1f, 0.85f, 0.4f) : new Color(0.72f, 0.84f, 1f));
     }
 
-    public int LinkCount => Ent.Root.Get("Links")?.Count ?? 0;
+    List<int> shown = new();
 
+    /// <summary>The number of answers the player sees.</summary>
+    public int LinkCount => shown.Count;
+
+    /// <summary>Picks the answer with the number <paramref name="index"/> + 1 as the player sees it.</summary>
     public void Choose(int index)
     {
         var ls = Ent.Root.Get("Links");
-        var link = ls?.ChildAt(index);
+        var link = index >= 0 && index < shown.Count ? ls?.ChildAt(shown[index]) : null;
         if (link == null) return;
         string go = link.Get("go")?.Value ?? "";
         GD.Print($"[dialog] answer {index + 1} -> node '{go}'");

@@ -106,8 +106,15 @@ public partial class SeaView
         ApplySailTextures(rt);
         foreach (var sl in rt.Sails) { sl.Roll = 0f; sl.Mat.SetShaderParameter("roll", 0f); sl.Mat.SetShaderParameter("bulge", 0.5f); }
         ShipCosmeticsMod.ApplyLook(rt);
-        return new ShipPreviewModel { Root = model.Root, Reapply = () => ShipCosmeticsMod.ApplyLook(rt) };
+        return new ShipPreviewModel { Root = model.Root, Reapply = () => { ApplySailTextures(rt); ShipCosmeticsMod.ApplyLook(rt); } };
     }
+
+    /// <summary>The player's character (Characters[0]): the original sail-pattern choice (Viper_SailsType / Viper_SailsNum) lives on it and the script reads it for the whole squadron.</summary>
+    public Attr? PlayerChar => it.Globals.TryGetValue("Characters", out var chars) && chars.Arr is { Length: > 0 } ? chars.Arr[0].Val.Attr : null;
+
+    /// <summary>The shipyard dialog of the original offers "I'd like to change the sails" (node Viper_Sails_Interface: after the dialog ENTER opens the sail icons of the land HUD). With the mod ship_cosmetics
+    /// that choice is a part of the cosmetics page, so the dialog does not show the answer.</summary>
+    public static bool HidesDialogAnswer(string go) => go == "Viper_Sails_Interface" && Current is { HasPaintMod: true };
 }
 
 /// <summary>The 3D model of a ship built for a preview (see <see cref="SeaView.BuildShipPreview"/>).</summary>

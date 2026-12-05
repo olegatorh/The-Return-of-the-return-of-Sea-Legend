@@ -1340,8 +1340,11 @@ if ($Sea) {
         # cosmetics (the mod lives in the SHIPYARD, not at sea): the "Cosmetics" button of the ship menu opens the page, real clicks pick hull / sails / flag, the ship attributes are written
         $env:SEADOGS_MODS = 'ship_cosmetics'; $env:SEADOGS_MODCFG = ''
         $yp = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@400', '--call=LaunchShipyard(#Esteban+Castillo)@500', '--key=Enter@560', '--mouse=COSMETICS_BUTTON@620',
-                '--mouse=COS_HULL_2@720', '--mouse=COS_SAILS_3@740', '--mouse=COS_FLAG_6@760', '--dump=Characters[0].Ship.modHull@800', '--dump=Characters[0].Ship.modSails@800', '--dump=Characters[0].Ship.modFlag@800', '--key=Escape@850', '--shot-frame=900')
-        $fail += Invoke-Godot 'yard_paint' $yp 200 @('[cosmetics] page opened', '[cosmetics] page closed: hull ''205,95,80''', "modHull = '205,95,80'", "modSails = '100,140,220'", "modFlag = '3'", 'modHull = "205,95,80"', 'modFlag = "3"')
+                '--mouse=COS_HULL_2@720', '--mouse=COS_SAILS_3@740', '--mouse=COS_FLAG_6@760', '--mouse=COS_PAT_5@770', '--mouse=COS_TORN@780', '--dump=Characters[0].Viper_SailsType@800', '--dump=Characters[0].Viper_SailsNum@800', '--dump=Characters[0].Ship.modHull@800', '--dump=Characters[0].Ship.modSails@800', '--dump=Characters[0].Ship.modFlag@800', '--key=Escape@850', '--shot-frame=900')
+        $fail += Invoke-Godot 'yard_paint' $yp 200 @('[cosmetics] page opened', '[cosmetics] page closed: hull ''205,95,80''', "modHull = '205,95,80'", "modSails = '100,140,220'", "modFlag = '3'", "pattern = 'e3' torn", 'Viper_SailsType = "torn"', 'Viper_SailsNum = "3"', 'modHull = "205,95,80"', 'modFlag = "3"')
+        # the shipyard dialog no longer offers "change the sails" (it is on the cosmetics page now): 4 answers, answer 3 = ShipStock
+        $yd = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@400', '--call=DoReloadCharacterToLocation(Muelle_shipyard,reload,reload1)@500', '--set=Characters[0].location.from_sea=Muelle_port@1250', '--set=Characters[#Esteban+Castillo].Dialog.CurrentNode=shipyard@1250', '--dialog=Esteban_Castillo@1300', '--answer=3@1400', '--shot-frame=1450')
+        $fail += Invoke-Godot 'yard_dialog' $yd 200 @("answer 3 -> node 'ShipStock'")
         # the saved attributes paint the ship when the sea builds it (ShipBuilt hook); F7 no longer opens anything at sea
         $env:SEADOGS_SEACAM = '34,0.2,0.75'
         $fail += Invoke-Godot 'yard_paint_sea' ($ms[0..1] + @('--set=Characters[0].Ship.modHull=205,95,80@310', '--set=Characters[0].Ship.modSails=100,140,220@310', '--set=Characters[0].Ship.modFlag=3@310') + $ms[2..($ms.Count - 1)] + @('--key=F7@1500', '--shot-frame=2600')) 300 @("hull '205,95,80', sails '100,140,220', flag '3'")
