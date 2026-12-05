@@ -105,7 +105,7 @@ engine = SeaFog        ; необов'язково: C#-модулі рушія (
 | `sailing_weather` | Живий вітер: напрям повільно «гуляє» (до ±0,55 рад), поривчастий вітер (±20 %, у шторм більше), корабель кренить від вітру й зноситься боком (дрейф), у сильний вітер (≥ 15) повні вітрила рвуться (оригінальний шторм-урон лишається як був) | `WindShift`, `ShiftMax`, `ShiftRate`, `Gusts`, `Heel`, `Leeway`, `GaleSpeed`, `GaleTear` |
 | `sea_fog` | Туман на морі: час від часу набігає, небо й вода густішають, кораблі далі за видимість (320 м) не видно ні на екрані, ні на мінікарті | `FogChance`, `CheckSeconds`, `MinSeconds`, `MaxSeconds`, `FadeSeconds`, `Visibility`, `FogDensity`, `NoStorm`, `ForceFog` |
 | `ship_cosmetics` | **F7** на морі: панель «Фарбування корабля» (колір корпусу, колір вітрил, прапор). Вибір зберігається разом із грою | немає |
-| `sea_survivors` | Коли корабель тоне, частина екіпажу плаває у воді (~4 хв); ваш корабель, що підійшов ближче, піднімає їх: +1 до екіпажу за матроса | `Rate`, `MaxPerShip`, `MinCrew`, `Seconds`, `PickupLength`, `Hostile` |
+| `sea_survivors` | Коли корабель тоне, частина екіпажу (іноді й капітан) плаває у воді (~4 хв). Піднятий матрос вирішує сам: піти у вашу команду (+1 до екіпажу) чи краще бути рабом (+1 раб у трюм). Капітан стає заручником (оригінальний «в’язень»: викуп, продаж, відпустити) або пропонує службу (тоді в діалозі з ним є «взяти офіцером») | `Rate`, `MaxPerShip`, `MinCrew`, `Seconds`, `PickupLength`, `Hostile`, `JoinChance`, `CaptainChance`, `StoryCaptains`, `CaptainServiceChance` |
 
 `sailing_weather` складається зі скрипта (`scripts/wind.c`: заміна `Whr_OnWindChange` додає до вітру зсув і пориви) і модуля `SailingWeather`
 (рахує зсув, пориви, крен, дрейф). Вітер, який бачать усі (вітрила, швидкість, стрілка на HUD, небо, трава), — це `Weather.Wind.*`, тож швидкість
@@ -120,7 +120,7 @@ engine = SeaFog        ; необов'язково: C#-модулі рушія (
   `#event_handler` у моді.
 * `run_tests.ps1 -Smoke -Sea`: сценарії `mods_script` (тимчасовий мод `zz_test`: заміна функції, `Mod_Config`, `init`), `mods_off`, `mods_wind`, `mods_fog`, `mods_paint`, `mods_survivors`, `mods_template` (мод, створений `tools/new_mod.ps1`, завантажується без зауважень), `mods_menu` (сторінка «Моди» відкривається кнопкою, вимикач зберігається) і `mods_state` (збережений вибір діє при наступному старті).
 * Змінні середовища для тестів: `SEADOGS_NOMODS=1` (жодного мода), `SEADOGS_MODS=a,b` (рівно ці), `SEADOGS_MODCFG="id.Ключ=значення;..."`, `SEADOGS_MODLOG=1`
-  (докладний лог), `SEADOGS_FOG=1` (туман завжди), `SEADOGS_PAINT="корпус;вітрила;прапор"` (пофарбувати корабель героя), `SEADOGS_SURVIVORS_SINK=1` (потопити першого ворога), `SEADOGS_SURVIVORS_NEAR=1` (плавці біля носа гравця), `SEADOGS_MODSCREEN_TOGGLE=id` (сторінка «Моди» сама перемикає цей мод), `SEADOGS_MODS_USER=1` (для `tools/godot_args.ps1`: не вимикати моди, діє вибір гравця).
+  (докладний лог), `SEADOGS_FOG=1` (туман завжди), `SEADOGS_PAINT="корпус;вітрила;прапор"` (пофарбувати корабель героя), `SEADOGS_SURVIVORS_SINK=1` (потопити першого ворога), `SEADOGS_SURVIVORS_NEAR=1` (плавці біля носа гравця), `SEADOGS_SURVIVORS_CAPTAIN=1` (капітан потопленого корабля завжди пливе, навіть сюжетний), `SEADOGS_MODSCREEN_TOGGLE=id` (сторінка «Моди» сама перемикає цей мод), `SEADOGS_MODS_USER=1` (для `tools/godot_args.ps1`: не вимикати моди, діє вибір гравця).
 
 ## Відомі обмеження
 
