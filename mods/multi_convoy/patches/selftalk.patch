@@ -1,0 +1,5 @@
+@@ note: Mod multi_convoy: the hero's own notes ("what is my task?") tell about the group convoy
+@@ file: DIALOGS/blaze_dialog.c
+@@ find: Dialog.Text = "Мне нужно сопроводить купца до " + GetCityName(pchar.convoy_quest);
+@@ insert-after:
+        if (MC_IsActive()) Dialog.Text = MC_StatusText();

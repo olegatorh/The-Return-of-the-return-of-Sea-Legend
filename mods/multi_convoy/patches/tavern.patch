@@ -1,0 +1,83 @@
+@@ note: Mod multi_convoy: the tavern offers a convoy of a GROUP of 2-3 merchants (the original single convoy is untouched). The answer is added to the node "quest lines" of the common tavern dialog, its nodes go before the original "convoy" node.
+@@ file: DIALOGS/Common_Tavern.c
+@@ find: link.l9.go = "GenNotAtWork";
+@@ insert-after:
+            if (sti(Pchar.Ship.Type) != SHIP_NOTUSED)
+            {
+                Link.l8 = "Чи не знаєш купців, які пливуть групою й шукають ескорт?";
+                Link.l8.go = "mc_offer";
+            }
+@@ find: case "convoy":
+@@ insert-before:
+		case "mc_offer":
+			i = MC_CheckOffer(NPChar);
+			if (i == 0 && npchar.work_date == lastspeak_date && !bBettaTestMode) i = 6;
+			if (i == 0)
+			{
+				npchar.work_date = lastspeak_date;
+				i = MC_MakeOffer(NPChar);
+				if (i == 0) i = 5;
+				else i = 0;
+			}
+			Mod_Log("mc_offer code " + i);
+			if (i == 0)
+			{
+				d.Text = "Саме зараз у порту зібралася група з " + pchar.MultiConvoy.count + " торговців. Усі йдуть до міста " + GetCityName(pchar.MultiConvoy.city) + ", але поодинці бояться. Потрібен капітан, який проведе їх разом за " + pchar.MultiConvoy.days +
+				         " днів. Платять за кожного, хто дійде: разом " + pchar.MultiConvoy.paytotal + " золотих, а якщо дійдуть усі - ще " + pchar.MultiConvoy.bonus + " премії. Їхні кораблі стануть у твою ескадру; за кожного втраченого з тебе спитають.";
+				Link.l1 = "Я " + GetSexPhrase("згоден", "згодна") + ". Хай готуються до виходу.";
+				Link.l1.go = "mc_accept";
+				Link.l2 = "Ні, це не для мене.";
+				Link.l2.go = "mc_refuse";
+			}
+			if (i == 1)
+			{
+				d.Text = "Ти ж уже когось супроводжуєш! Спершу доведи ту справу до кінця.";
+				Link.l1 = "Твоя правда.";
+				Link.l1.go = "exit";
+			}
+			if (i == 2)
+			{
+				d.Text = "Група купців не піде до ескадри, де нема місця: щоб узяти під охорону кількох, тобі потрібні щонайменше два вільні місця в ескадрі. Залиш когось у порту й приходь.";
+				Link.l1 = "Так, треба буде звільнити місце.";
+				Link.l1.go = "exit";
+			}
+			if (i == 3)
+			{
+				d.Text = "Не хочу тобі допомагати: ти завдав" + GetSexPhrase("", "ла") + " забагато лиха моїй країні.";
+				Link.l1 = "Ото патріот знайшовся. Бувай.";
+				Link.l1.go = "exit";
+			}
+			if (i == 4)
+			{
+				d.Text = "Та в тебе руки по лікоть у крові! Ти й справді думаєш, що хтось погодиться пливти з тобою?";
+				Link.l1 = "Ти правий, мене всі бояться! Ха-ха!";
+				Link.l1.go = "exit";
+			}
+			if (i == 5)
+			{
+				d.Text = "Ні, зараз таких груп нема. Може, пощастить іншого дня.";
+				Link.l1 = "Ну що ж, на ні й суду нема.";
+				Link.l1.go = "exit";
+			}
+			if (i == 6)
+			{
+				d.Text = "Я ж тобі вже казав: сьогодні більше нічого нема!";
+				Link.l1 = "Гаразд, гаразд, зрозумів" + GetSexPhrase("", "ла") + ".";
+				Link.l1.go = "exit";
+			}
+		break;
+
+		case "mc_accept":
+			MC_Accept();
+			d.Text = "От і домовились. Їхні кораблі стоять на рейді й вийдуть слідом за твоїм прапором. Щасливого плавання!";
+			Link.l1 = "Не барімося.";
+			Link.l1.go = "exit";
+		break;
+
+		case "mc_refuse":
+			MC_DropOffer();
+			d.Text = "Шкода. Буду шукати іншого капітана.";
+			Link.l1 = "Вибач.";
+			Link.l1.go = "exit";
+		break;
+
