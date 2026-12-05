@@ -133,6 +133,7 @@ public partial class SeaView
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_opaque;
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic;
+uniform vec3 tint = vec3(1.0);          // ship cosmetics mod: colour of the cloth
 uniform sampler2D holes : filter_linear_mipmap_anisotropic;
 uniform vec3 c0; uniform vec3 c1; uniform vec3 c2; uniform vec3 c3;
 uniform vec3 nrm;
@@ -209,7 +210,7 @@ void fragment() {
     float edge = min(min(UV.x, 1.0 - UV.x), min(UV.y, 1.0 - UV.y));
     float seam = mix(0.62, 1.0, smoothstep(0.0, 0.035, edge));
     float reef = tri > 0.5 ? 1.0 : 1.0 - 0.14 * smoothstep(0.46, 0.5, abs(fract(UV.y * 3.0) - 0.5)) * step(0.05, UV.y) * step(UV.y, 0.95);
-    ALBEDO = c.rgb * light * seam * reef * 1.55;
+    ALBEDO = c.rgb * tint * light * seam * reef * 1.55;
 }";
         code = code.Replace("$SF", Arr(ini.SForm)).Replace("$TF", Arr(ini.TForm)).Replace("$RZ", Fl(ini.RollZ)).Replace("$RY", Fl(ini.RollY));
         sailShader = new Shader { Code = code };

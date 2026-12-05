@@ -42,7 +42,7 @@ public sealed class ScriptHost
 
     public bool LoadFile(string file, string segment)
     {
-        string full = Path.IsPathRooted(file) ? file : Path.Combine(root, file.Replace('\\', Path.DirectorySeparatorChar));
+        string full = Path.IsPathRooted(file) ? file : Pp.ResolveRelative(file) ?? Path.Combine(root, file.Replace('\\', Path.DirectorySeparatorChar));      // a mod overlay may replace the file
         if (!File.Exists(full)) { It.Log($"segment not found: {file}"); return false; }
         ScriptUnit unit;
         try
@@ -65,6 +65,26 @@ public sealed class ScriptHost
         }
         FilesLoaded++;
         return true;
+    }
+
+    /// <summary>Segment name prefix of mod scripts: their functions stay on top of a function of the same name that an original segment loads later.</summary>
+    public const string ModPrefix = "mod:";
+
+    /// <summary>
+    /// Load the scripts of a mod (after the main program): every function a mod file defines replaces the original function of the same name, new functions are added,
+    /// "#event_handler" lines register their handlers. The mod segment is never unloaded. Returns the number of files that loaded.
+    /// </summary>
+    public int LoadModScripts(string modId, IEnumerable<string> files)
+    {
+        int ok = 0;
+        string seg = ModPrefix + modId;
+        foreach (var f in files)
+        {
+            if (!LoadFile(f, seg)) { It.Log($"mod {modId}: cannot load {f}"); continue; }
+            ok++;
+        }
+        loaded.Add(seg);
+        return ok;
     }
 
     public bool LoadSegment(string name)

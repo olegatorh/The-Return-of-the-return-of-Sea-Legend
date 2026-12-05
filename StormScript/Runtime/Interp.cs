@@ -55,7 +55,18 @@ public sealed partial class Interp
                 if (Funcs.ContainsKey(fd.Name) && Funcs[fd.Name].Segment == segment) DuplicateFuncs++;
                 {
                     var nd = new FuncDef(fd, segment);
-                    if (Funcs.TryGetValue(fd.Name, out var old) && old.Segment != segment) nd.Shadowed = old;
+                    if (Funcs.TryGetValue(fd.Name, out var old) && old.Segment != segment)
+                    {
+                        // a mod's replacement stays on top when an original segment (dialog, interface ...) loads later: the new definition goes under the mod's ones
+                        if (old.Segment.StartsWith(ScriptHost.ModPrefix, StringComparison.Ordinal) && !segment.StartsWith(ScriptHost.ModPrefix, StringComparison.Ordinal))
+                        {
+                            var last = old;
+                            while (last.Shadowed != null && last.Shadowed.Segment.StartsWith(ScriptHost.ModPrefix, StringComparison.Ordinal)) last = last.Shadowed;
+                            nd.Shadowed = last.Shadowed; last.Shadowed = nd;
+                            continue;
+                        }
+                        nd.Shadowed = old;
+                    }
                     Funcs[fd.Name] = nd;
                 }
             }

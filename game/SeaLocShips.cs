@@ -48,6 +48,7 @@ public partial class SeaView
         foreach (var sl in rt.Sails) sl.Roll = 1f;                                      // stopped ships have their sails furled (Ship.Speed.z = 0)
         ApplySailTextures(rt);
         ApplyRiggingState(rt);
+        ModShipBuilt(rt);
         foreach (var sl in rt.Sails) if (!sl.Gone) { sl.SetRoll = 1f; sl.Mat.SetShaderParameter("roll", 1f); }
         rt.Node.Position = new Vector3(rt.X, SeaWaves.Height(rt.X, -rt.Z), -rt.Z);
         rt.Node.Rotation = new Vector3(0f, -rt.Ay, 0f);

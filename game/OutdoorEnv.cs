@@ -21,6 +21,15 @@ public partial class OutdoorEnv : Node3D
     MeshInstance3D? seaFar;
     WorldEnvironment? world;
     public static Godot.Environment? Current;        // the scene environment (SunShadows sets its ambient light)
+    /// <summary>Mod SeaFog: 0..1 how far the sea fog is pulled to ModFogDensity (the thick fog bank of the mod); 0 = the weather record's own fog.</summary>
+    public static float ModFogAmount, ModFogDensity = 0.013f, ModFogHeight = 900f;
+    /// <summary>Mod SeaFog: a fog colour pulled to a pale grey (brightness of the weather's own fog) by the amount of the fog bank.</summary>
+    static Color ModFogTint(Color c)
+    {
+        if (ModFogAmount <= 0f) return c;
+        float lum = Math.Max(0.35f, c.Luminance * 1.15f);
+        return c.Lerp(new Color(0.74f * lum, 0.76f * lum, 0.78f * lum), ModFogAmount);
+    }
     float time;
 
     static Color Rgb(string? v, Color def)
@@ -118,7 +127,10 @@ public partial class OutdoorEnv : Node3D
             if (farMat != null) SetSeaParams(farMat, root, it, true);
             float density = root.Find("Fog.Density", false)?.Value is { } d && float.TryParse(d, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var dv) ? dv : 0.001f;
             smDens = smDens < 0f ? density : smDens + (density - smDens) * (1f - MathF.Exp(-dt / Tau));
-            SetEnvironment(Sm("envfog", fog), smDens * SeaFogScale);
+            // mod SeaFog: the bank pulls the density up and the fog colour to a pale grey, on top of the glide of the weather record
+            float envDens = ModFogAmount > 0f ? smDens * SeaFogScale + (ModFogDensity - smDens * SeaFogScale) * ModFogAmount : smDens * SeaFogScale;
+            var fogSm = Sm("envfog", fog);
+            SetEnvironment(ModFogTint(fogSm), envDens);
         }
         else
         {
@@ -246,6 +258,7 @@ void fragment() { ALBEDO = fog_col.rgb; ALPHA = a * fog_col.a; }";
             if (height <= 0f) height = 10f;
         }
         if (height != lastDomeH && System.Environment.GetEnvironmentVariable("SEADOGS_WEATHERLOG") != null) { lastDomeH = height; GD.Print($"[weather] dome fog height={height} num={Conv.ToInt(it.Globals["iCurWeatherNum"].Val)}"); }
+        if (ModFogAmount > 0f) { height += (ModFogHeight - height) * ModFogAmount; col = ModFogTint(col); }          // mod SeaFog: the bank climbs the sky
         height = Smf("domeh", height);
         FogDomeHeight = height;
         BakeFoggedReflection(col, height);
@@ -283,7 +296,7 @@ void fragment() { ALBEDO = fog_col.rgb; ALPHA = a * fog_col.a; }";
         else { smSunN = smSunN == Vector3.Zero ? sunDir : smSunN.Lerp(sunDir, 1f - MathF.Exp(-smDt / Tau)); sunDir = smSunN; }
         m.SetShaderParameter("water_color", water);
         m.SetShaderParameter("sky_color", skyc);
-        m.SetShaderParameter("fog_color", fog);
+        m.SetShaderParameter("fog_color", ModFogTint(fog));
         m.SetShaderParameter("pena_color", new Color(Math.Min(1f, pena.R * 2.4f + fog.R * 0.8f + 0.12f), Math.Min(1f, pena.G * 2.4f + fog.G * 0.8f + 0.12f), Math.Min(1f, pena.B * 2.4f + fog.B * 0.8f + 0.12f)));
         m.SetShaderParameter("sun_color", sunc);
         string fk = far ? "f" : "n";
@@ -292,7 +305,9 @@ void fragment() { ALBEDO = fog_col.rgb; ALPHA = a * fog_col.a; }";
         m.SetShaderParameter("road_color", rc);
         m.SetShaderParameter("road_power", rp);
         m.SetShaderParameter("sun_dir", sunDir.Normalized());
-        m.SetShaderParameter("fog_density", Smf(fk + "fd", Fl(root, "Fog.SeaDensity", 0.002f)));
+        float seaFogD = Smf(fk + "fd", Fl(root, "Fog.SeaDensity", 0.002f));
+        if (ModFogAmount > 0f) seaFogD += (ModFogDensity * 0.9f - seaFogD) * ModFogAmount;          // mod SeaFog
+        m.SetShaderParameter("fog_density", seaFogD);
         m.SetShaderParameter("refl_k", Smf(fk + "rk", Fl(root, "WaterReflection", 0.7f)));
         m.SetShaderParameter("fresnel_k", Smf(fk + "fk", Fl(root, "FrenelCoefficient", 0.7f)));
         m.SetShaderParameter("t", time);

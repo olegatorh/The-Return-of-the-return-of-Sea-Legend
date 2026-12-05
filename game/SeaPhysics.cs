@@ -45,7 +45,7 @@ public partial class SeaView
         float ka = Math.Min(kAZ * fDelta, 1f);
         s.RockPitch += ka * (bowUp - s.RockPitch);
         s.RockRoll += ka * (rightUp - s.RockRoll);
-        float heel = -Math.Clamp(s.TurnRate, -0.25f, 0.25f);                                   // outwards in a turn
+        float heel = -Math.Clamp(s.TurnRate, -0.25f, 0.25f) + ModHeel(s);                      // outwards in a turn (+ the wind heel of the SailingWeather mod)
         s.Node.Rotation = new Vector3(s.RockPitch, -s.Ay, s.RockRoll + heel);
         s.Node.Position = new Vector3(s.X, s.RockY, -s.Z);
         UpdateWake(s);

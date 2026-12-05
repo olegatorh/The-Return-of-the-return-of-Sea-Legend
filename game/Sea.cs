@@ -51,6 +51,7 @@ public partial class SeaView : Node3D
         public float YardYaw, YardSet, RopeYaw, RopeTimer;
         public float SailSpeed = -1f, RollK = 1f, RollKT;   // MSG_SAIL_GET_SPEED share of MaxSpeedZ, crew rolling speed factor (SeaSails.cs)
         public float RockY, RockPitch, RockRoll;           // smoothed ShipRocking state (SeaPhysics.cs)
+        public float ModHeel;                              // wind heel of the SailingWeather mod (SeaModWeather.cs)
         public List<(string bort, Vector3 pos)> Cannons = new();
         public List<Vector3> FirePlaces = new();          // "fireplace" labels of the hull (engine local coordinates), SeaFires.cs
         public int GoalFor; public float GoalT, GoalX, GoalZ, StuckT, StuckX, StuckZ, StuckUntil, StuckDir, SailHold;   // tactical AI (SeaTactics.cs)
@@ -341,6 +342,7 @@ public partial class SeaView : Node3D
         foreach (var sl in rt.Sails) sl.Roll = rt.Sail < 0.3f || (rt.Sail <= 0.7f && sl.RollFast) ? 1f : 0f;      // SeaSails.cs TickSails
         ApplySailTextures(rt);
         ApplyRiggingState(rt);
+        ModShipBuilt(rt);
         ships.Add(rt);
         Publish(rt);
         it.FireEvent("ShpCreate", new List<V> { V.Int(index), V.A(chr.Get("Ship")) });
@@ -558,6 +560,7 @@ public partial class SeaView : Node3D
         dt = Math.Min(dt, 0.1f);                                                        // SHIP::Execute clamps the frame time
         profLast = System.Diagnostics.Stopwatch.GetTimestamp();
         rockDt = dt;
+        ModsTick(dt);
         foreach (var s in ships.ToList())
         {
             var sh = s.Chr.Find("Ship", false);
@@ -609,6 +612,7 @@ public partial class SeaView : Node3D
             float vms = s.Speed * KnotsToMs, sms = s.Drift * KnotsToMs;
             float sn0 = MathF.Sin(s.Ay), cs0 = MathF.Cos(s.Ay);
             float nx = s.X + (sn0 * vms + cs0 * sms) * dt, nz = s.Z + (cs0 * vms - sn0 * sms) * dt;
+            ModDisplace(s, ref nx, ref nz, dt);                              // mods: wind leeway
             s.Ay += s.TurnRate * dt;              // the script already scales MaxSpeedY by speed, sail state, load, crew and skill
             MoveInWater(s, nx, nz, oldAy);                                  // never onto / into the island (SeaGrounding.cs)
             Publish(s);
@@ -714,7 +718,7 @@ public partial class SeaView : Node3D
         var cam = Cam;
         foreach (var o in ships)
         {
-            if (o.IsPlayer || o.Dying) continue;
+            if (o.IsPlayer || o.Dying || ModHidden(o)) continue;
             float dist = Dist(p, o);
             var pos = new Vector3(o.X, 22f, -o.Z);
             if (cam.IsPositionBehind(pos)) continue;
@@ -734,7 +738,7 @@ public partial class SeaView : Node3D
         // the navigator: the script's picture of the loaded charge (GetCurrentCharge) and the other ships for the minimap
         d.NavCharge = Conv.ToInt(it.FireEvent("GetCurrentCharge", new List<V>()));
         foreach (var o in ships)
-            if (!ReferenceEquals(o, p)) d.NavShips.Add(new NavShip { Dx = o.X - p.X, Dz = o.Z - p.Z, Ay = o.Ay, Relation = Relation(p.Index, o.Index), Dead = o.Dying });
+            if (!ReferenceEquals(o, p) && !ModHidden(o)) d.NavShips.Add(new NavShip { Dx = o.X - p.X, Dz = o.Z - p.Z, Ay = o.Ay, Relation = Relation(p.Index, o.Index), Dead = o.Dying });
         FillNavigatorExtras(d, p);
         d.Menu = BuildMenu();
         d.BiVisible = biVisible; d.NotEnoughBalls = biNotEnoughBalls;

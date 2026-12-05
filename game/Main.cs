@@ -204,6 +204,7 @@ public partial class Main : Node
             File.WriteAllText(settingsFile, "; Port settings. BetaTestMode: Off | Test | On  (Test/On show the extra beta page of the options screen: cheats, debug logs, locator display ...)\n[game]\nBetaTestMode = On\n");
         var settings = IniFile.Load(settingsFile);
         Keys.Load(settingsFile);
+        Mods.Discover(portDir, host, settings);          // mods/<id>: script overlays now, their scripts after seadogs.c, engine modules when the sea exists (docs/MODDING.md)
         string beta = settings.Sections.TryGetValue("game", out var gs) ? gs.Get("BetaTestMode")?.Trim() ?? "Off" : "Off";
         if (beta is "Test" or "On") host.Pp.DefineOverrides["MOD_BETTATESTMODE"] = beta;
         if (gs?.Get("WaveScale") is { } wsv && float.TryParse(wsv.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var wsc)) SeaWaves.WaveScale = Math.Clamp(wsc, 0.3f, 3f);
@@ -234,6 +235,7 @@ public partial class Main : Node
         }
         sea = new SeaView(host.It);
         AddChild(sea);
+        sea.StartMods();
         worldMap = new WorldMapView(host.It);
         AddChild(worldMap);
         var colorCorrection = new ColorCorrection();
@@ -499,6 +501,7 @@ public partial class Main : Node
         };
 
         if (!host.LoadFile("seadogs.c", "<main>")) { GD.PrintErr("cannot load seadogs.c"); GetTree().Quit(1); return; }
+        Mods.LoadScripts(host);          // after the main program: the mods' functions replace / extend the original ones
         if (System.Environment.GetEnvironmentVariable("SEADOGS_ROPEAUDIT") != null) { SeaView.RopeAudit(); GetTree().Quit(); return; }
         GD.Print($"[main] loaded {host.It.Funcs.Count} script functions, {host.It.Handlers.Count} event names with handlers, TemplateComplite handler: {host.It.Handlers.ContainsKey("LAi_event_Character_TemplateComplite")}");
     }
@@ -600,6 +603,7 @@ public partial class Main : Node
             if (ctl != null) host.It.FireEvent("Control Activation", new List<V> { V.Str(ctl) });
             if (Keys.Is(ck, "SeaAction") && locations.Count > 0) LandAction();          // BIFastCommand
         }
+        if (e is InputEventKey { Pressed: true, Echo: false } pk && Keys.Is(pk, "ShipPaint") && sea.Active && locations.Count == 0 && dialogView == null && !UiOpen) sea.TogglePaintPanel();       // mod ShipCosmetics: paint panel (F7)
         if (e is InputEventKey { Pressed: true, Echo: false } xk && Keys.Is(xk, "SeaSpeed10") && sea.Active && locations.Count == 0 && dialogView == null && !UiOpen) Ctl.ToggleSpeed10();       // x10 time at sea (fixed key X)
         if (e is InputEventKey { Pressed: true, Echo: false } sk && (Keys.Is(sk, "SeaSailUp") || Keys.Is(sk, "SeaSailDown")) && sea.Active && locations.Count == 0 && dialogView == null && !UiOpen)
             sea.SailKey(Keys.Is(sk, "SeaSailUp") ? 1 : -1);

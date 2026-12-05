@@ -45,6 +45,8 @@ function Test-PngRegion([string]$name, [string]$region, [string]$cond) {
 
 # the tests keep their own options (key bindings ...): a run must never overwrite the player's saves\options.txt
 if (-not $env:SEADOGS_OPTIONS_DIR) { $env:SEADOGS_OPTIONS_DIR = "$root\saves_test" }
+# the tests run the plain game: mods are off unless a scenario names them (SEADOGS_MODS=a,b); a mod changes the wind, the fog, the paint
+if (-not $env:SEADOGS_MODS -and -not $env:SEADOGS_NOMODS) { $env:SEADOGS_NOMODS = '1' }
 function Invoke-Godot([string]$name, [string[]]$userArgs, [int]$timeoutSec, [string[]]$mustContain = @(), [string[]]$mustNotContain = @()) {
     if ($env:SEADOGS_ONLY -and $name -notmatch $env:SEADOGS_ONLY) { return 0 }   # run a subset: $env:SEADOGS_ONLY='q_eng4|q_pearl'
     $godot = "$root\godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe"
@@ -1237,8 +1239,6 @@ if ($Sea) {
     }
 }
 
-if ($fail -gt 0) { Write-Host "FAILED ($fail)" -ForegroundColor Red; exit 1 }
-Write-Host 'ALL OK' -ForegroundColor Green
 
 # rain must not fall indoors: rain in the port (forced Day Storm), reload into the tavern -> the log line "[rain] indoor=1 entity=0/1 node=0 lens=0 splash=0 rainbow=0 blend=0" (numeric state), then out again
 if ($Sea) {
@@ -1289,3 +1289,39 @@ if ($Sea) {
         }
     }
 }
+
+# mods (docs/MODDING.md): the script host (a temporary mod replaces an original function, reads its config, runs its init; with mods off nothing of it appears), then the three engine mods at sea
+if ($Smoke -or $Sea) {
+    $tm = "$root\mods\zz_test"
+    New-Item -ItemType Directory -Force "$tm\scripts" | Out-Null
+    Set-Content "$tm\mod.ini" "[mod]`nname = zz test`ninit = ZzTest_Init`n[config]`nval = 7.5`n" -Encoding ASCII
+    Set-Content "$tm\scripts\t.c" "void ZzTest_Init() { Mod_Log(`"init val=`" + Mod_Config(`"zz_test`", `"val`", `"none`")); }`nfloat Whr_GetWindSpeed() { return 3.25; }`nvoid ZzTest_Check() { Mod_Log(`"wind speed function returns `" + Whr_GetWindSpeed()); }`n" -Encoding ASCII
+    $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODS = 'zz_test'
+    $fail += Invoke-Godot 'mods_script' @('--call=ZzTest_Check()@40', '--shot-frame=80') 120 @('[mod] init val=7.5', '[mod] wind speed function returns 3.25', '[mods] zz_test: 1/1 scripts loaded')
+    $env:SEADOGS_MODS = ''; $env:SEADOGS_NOMODS = '1'
+    $fail += Invoke-Godot 'mods_off' @('--shot-frame=80') 120 @('[mods] zz_test: off') @('[mod] init', 'scripts loaded')
+    Remove-Item $tm -Recurse -Force
+    $env:SEADOGS_NOMODS = ''
+}
+if ($Sea) {
+    if (Test-Path "$root\saves\quicksave.sdsave") {
+        $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODLOG = '1'
+        $ms = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450', '--sail=+1@700', '--sail=+1@705')
+        # living wind: the wind veers and gusts (offset / factor in the log), the ship heels away from the wind
+        $env:SEADOGS_MODS = 'sailing_weather'; $env:SEADOGS_MODCFG = 'sailing_weather.ShiftRate=0.15;sailing_weather.ShiftMax=1.2;sailing_weather.Heel=0.3'
+        $fail += Invoke-Godot 'mods_wind' ($ms + @('--shot-frame=3300')) 300 @('[mods] sailing_weather: 1/1 scripts loaded', '[mod:sailing_weather] wind base', 'beam', 'heel')
+        # fog: forced, visibility 80 m: the French squadron (placed 100-250 m away) is lost in the fog, "N ship(s) lost in the fog"
+        $env:SEADOGS_MODS = 'sea_fog'; $env:SEADOGS_FOG = '1'; $env:SEADOGS_MODCFG = 'sea_fog.Visibility=80;sea_fog.FadeSeconds=3'; $env:SEADOGS_PLAYERHP = '9000'
+        $fg = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450', '--sail=+1@700', '--seapos=-600,-101,4.71@720', '--ctl=BI_MapEnter@1000', '--ctl=BI_MapEnter@1100', '--mappos=-193,768,0@1200', '--act@1250', '--seapos=-110,100,0@2400', '--duel@2450', '--shot-frame=2800')
+        $fail += Invoke-Godot 'mods_fog' $fg 400 @('fog banks', 'ship(s) lost in the fog')
+        Remove-Item Env:SEADOGS_FOG, Env:SEADOGS_PLAYERHP
+        # cosmetics: paint job through the test hook, F7 opens the panel
+        $env:SEADOGS_MODS = 'ship_cosmetics'; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_PAINT = '205,95,80;100,140,220;3'; $env:SEADOGS_SEACAM = '34,0.2,0.75'
+        $fail += Invoke-Godot 'mods_paint' ($ms + @('--key=F7@1500', '--shot-frame=2600')) 300 @("hull '205,95,80', sails '100,140,220', flag '3'")
+        Remove-Item Env:SEADOGS_PAINT, Env:SEADOGS_SEACAM, Env:SEADOGS_MODLOG
+        $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = '1'
+    }
+}
+
+if ($fail -gt 0) { Write-Host "FAILED ($fail)" -ForegroundColor Red; exit 1 }
+Write-Host 'ALL OK' -ForegroundColor Green

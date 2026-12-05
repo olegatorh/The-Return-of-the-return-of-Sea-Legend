@@ -34,6 +34,18 @@ public sealed class Preprocessor
 
     public Preprocessor(string programRoot) => root = programRoot;
 
+    /// <summary>Mod folders (a "PROGRAM" tree each) searched before the program root: a file with the same relative path replaces the original one, a new file is simply added. Highest priority first.</summary>
+    public List<string> Overlays { get; } = new();
+
+    /// <summary>The file a relative script path (as written in an #include or LoadSegment) stands for: a mod overlay first, then the program root; null if there is none.</summary>
+    public string? ResolveRelative(string name)
+    {
+        string rel = name.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+        foreach (var o in Overlays) { string m = Path.Combine(o, rel); if (File.Exists(m)) return Path.GetFullPath(m); }
+        string a = Path.Combine(root, rel);
+        return File.Exists(a) ? Path.GetFullPath(a) : null;
+    }
+
     /// <summary>Preprocess one entry file (and everything it includes) into a single token list ending with Eof.</summary>
     public List<Token> Run(string entryFile)
     {
@@ -57,8 +69,7 @@ public sealed class Preprocessor
     string? Resolve(string name, string fromFile)
     {
         string rel = name.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
-        string a = Path.Combine(root, rel);
-        if (File.Exists(a)) return Path.GetFullPath(a);
+        if (ResolveRelative(name) is { } viaRoot) return viaRoot;                      // mod overlays first, then the program root
         string b = Path.Combine(Path.GetDirectoryName(fromFile) ?? root, rel);
         if (File.Exists(b)) return Path.GetFullPath(b);
         return null;
