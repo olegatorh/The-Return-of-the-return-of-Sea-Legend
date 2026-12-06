@@ -50,6 +50,8 @@ $fail += Run-Case 'mutiny' '--call=PP_Mutiny()@5800;--dump=Characters[0].PP.ship
 # the court in the yard: refusing the ransom = the original execution scene; a delay takes the hero back to the cell
 $fail += Run-Case 'court_exec' '--set=Characters[0].PP.term=1@5700;--answer=1@5800;--answer=2@7400;--shot-frame=9000' '' @('[mod] court: moved to the fort yard', "node 'PP_Exec'")
 $fail += Run-Case 'court_delay' '--set=Characters[0].PP.term=1@5700;--set=Characters[0].money=0@5701;--set=Characters[0].PP.morale0=90@5702;--answer=1@5800;--answer=1@7400;--dump=Characters[0].PP.term@9000;--shot-frame=9100' 'prison_plus.TheftBase=0;prison_plus.TheftStep=0' @('[mod] court: moved to the fort yard', "node 'PP_CourtDelay'")
+# an officer leaves (the chance is forced): taken from the stored lists, remembered for the revenge quest
+$fail += Run-Case 'officer' '--set=Characters[0].Fellows.Old.Officers.id1=5@5700;--answer=1@5800;--dump=Characters[0].Fellows.Old.Officers@7300;--shot-frame=7400' 'prison_plus.OfficerLeave=100;prison_plus.MutinyFromDay=1;prison_plus.TheftBase=0;prison_plus.TheftStep=0' @('[mod] officer left:')
 # the wages screen: not shown in the cell; after the mutiny the arrears are cleared
 $fail += Run-Case 'salary' '--set=Characters[0].CrewPayment=500@5700;--call=PP_Mutiny()@5800;--call=LaunchSalayScreen()@5900;--dump=Characters[0].CrewPayment@6000;--shot-frame=6100' '' @('[mod] salary screen skipped in jail') @('interfaces\salary.ini', 'CrewPayment = "500"')
 

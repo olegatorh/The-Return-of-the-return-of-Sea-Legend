@@ -386,14 +386,16 @@ void PP_CrewDay(int day)
 	ref pc = GetMainCharacter();
 	int p, i, idx;
 	string a;
-	if (sti(pc.PP.shipLost) == 1) return;
-	if (sti(pc.PP.bay) == 1) return;
 	if (day < PP_Cfg("MutinyFromDay", 4)) return;
-	p = 0;
-	if (PP_MoraleNow() < PP_Cfg("LoyalMorale", 60)) p = p + (PP_Cfg("LoyalMorale", 60) - PP_MoraleNow()) / 3;
-	if (sti(pc.PP.arrears) == 1) p = p + 6;
-	if (p > 30) p = 30;
-	if (p > 0 && rand(99) < p) PP_Mutiny();
+	// the crew mutinies only while it still has the ship and was not told to wait in the bay
+	if (sti(pc.PP.shipLost) == 0 && sti(pc.PP.bay) == 0)
+	{
+		p = 0;
+		if (PP_MoraleNow() < PP_Cfg("LoyalMorale", 60)) p = p + (PP_Cfg("LoyalMorale", 60) - PP_MoraleNow()) / 3;
+		if (sti(pc.PP.arrears) == 1) p = p + 6;
+		if (p > 30) p = 30;
+		if (p > 0 && rand(99) < p) PP_Mutiny();
+	}
 	// the officers: each may leave
 	for (i = 1; i < 4; i++)
 	{
@@ -448,6 +450,7 @@ void PP_OfficerLeaves(int idx)
 		for (i = 0; i < nk; i++) DeleteAttribute(pc, "Fellows.Old.Passengers." + kill[i]);
 	}
 	pc.PP.gone.(o.id) = idx;
+	Mod_Log("officer left: " + o.id);
 	PP_Msg("ќф≥цер " + GetFullName(o) + " не дочекавс€ мене й п≥шов.");
 	Mod_Log("officer left: " + o.id);
 }
