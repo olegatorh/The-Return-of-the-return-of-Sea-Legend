@@ -148,3 +148,11 @@ DeathExecutionStart(Pchar, sti(sld.nation));
 @@ find: SetNewDayHealth(); // здоровье за день
 @@ insert-after:
     PP_DailyRecover();
+
+@@ file: INTERFACE/interface.c
+@@ note: no wages screen while the hero is in the cell (and no wages after the crew has stolen the ship)
+@@ find:
+void LaunchSalayScreen()
+{
+@@ insert-after:
+	if (PP_NoSalaryScreen()) return;

@@ -460,9 +460,21 @@ void PP_Mutiny()
 	pc.PP.stolenName = pc.TmpRememberShip.Name;
 	pc.PP.stolenCrew = pc.TmpRememberShip.Crew.Quantity;
 	DeleteAttribute(pc, "TmpRememberShip");
+	DeleteAttribute(pc, "CrewPayment");   // the crew is gone: nobody is owed wages
 	PP_Rec("PP_Jail", "mutiny", "Ship", pc.PP.stolenName, "", "");
 	PP_Msg("До мене дійшла звістка: команда збунтувалась, вкрала корабель " + pc.PP.stolenName + " й зникла.");
 	Mod_Log("mutiny: ship stolen");
+}
+
+// the monthly wages screen is not shown while the hero sits in the cell (the crew does not serve him there; after a mutiny there is no crew at all)
+bool PP_NoSalaryScreen()
+{
+	ref pc = GetMainCharacter();
+	if (!CheckAttribute(pc, "PP.on")) return false;
+	if (sti(pc.PP.on) != 1) return false;
+	if (CheckAttribute(pc, "PP.shipLost") && sti(pc.PP.shipLost) == 1) DeleteAttribute(pc, "CrewPayment");
+	Mod_Log("salary screen skipped in jail");
+	return true;
 }
 
 // ------------------------------------------------------------------------------------------------ the cell actions

@@ -47,6 +47,8 @@ $fail += Run-Case 'escape' '--set=Characters[0].PP.bars=2@5700;--set=Characters[
 $fail += Run-Case 'revenge' '--set=Characters[0].PP.bars=2@5700;--set=Characters[0].PP.file=1@5701;--answer=2@5800;--answer=1@7400;--killgroup=PP_GUARD@7500;--call=DoReloadCharacterToLocation(Redmond_shore_02,reload,reload1)@8600;--call=PP_RevengeDone()@9500;--shot-frame=9800' '' @('[mod] revenge: thief', '[mod] revenge done')
 # the mutiny of the crew
 $fail += Run-Case 'mutiny' '--call=PP_Mutiny()@5800;--dump=Characters[0].PP.shipLost@5900;--shot-frame=6000' '' @('[mod] mutiny: ship stolen', 'shipLost = "1"')
+# the wages screen: not shown in the cell; after the mutiny the arrears are cleared
+$fail += Run-Case 'salary' '--set=Characters[0].CrewPayment=500@5700;--call=PP_Mutiny()@5800;--call=LaunchSalayScreen()@5900;--dump=Characters[0].CrewPayment@6000;--shot-frame=6100' '' @('[mod] salary screen skipped in jail') @('interfaces\salary.ini', 'CrewPayment = "500"')
 
 if ($fail -eq 0) { Write-Host 'prison_plus: ALL OK' -ForegroundColor Green } else { Write-Host "prison_plus: FAILED ($fail)" -ForegroundColor Red }
 exit $fail
