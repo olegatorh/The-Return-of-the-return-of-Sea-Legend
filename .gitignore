@@ -30,3 +30,5 @@ graphify-out/
 # the game data copied by tools/make_standalone.ps1 (copyrighted, never committed)
 gamedata/
 saves_test/
+
+videos/

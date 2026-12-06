@@ -47,6 +47,7 @@ function Test-PngRegion([string]$name, [string]$region, [string]$cond) {
 if (-not $env:SEADOGS_OPTIONS_DIR) { $env:SEADOGS_OPTIONS_DIR = "$root\saves_test" }
 # the tests run the plain game: mods are off unless a scenario names them (SEADOGS_MODS=a,b); a mod changes the wind, the fog, the paint
 if (-not $env:SEADOGS_MODS -and -not $env:SEADOGS_NOMODS) { $env:SEADOGS_NOMODS = '1' }
+$env:SEADOGS_NOVIDEO = '1'   # the tests use the short stand-in of the films (black screen + caption), not the real 10-30 s films (portideos)
 function Invoke-Godot([string]$name, [string[]]$userArgs, [int]$timeoutSec, [string[]]$mustContain = @(), [string[]]$mustNotContain = @()) {
     if ($env:SEADOGS_ONLY -and $name -notmatch $env:SEADOGS_ONLY) { return 0 }   # run a subset: $env:SEADOGS_ONLY='q_eng4|q_pearl'
     $godot = "$root\godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe"

@@ -244,12 +244,21 @@ public partial class Main : Node
         host.It.Language = new LanguageService(game, Path.Combine(portDir, "lang"), language);
         host.It.Log = s => GD.Print("[script] " + s);
         EngineStubs.Install(host.It);
-        // videos (.avi) are not played; the "you died" films of the game over get a black screen with a caption so the return to the main menu is not a surprise
+        // films: the converted .ogv (tools/convert_videos.ps1) play full window (VideoView); without a converted file the "you died" films of the game over
+        // get a black screen with a caption so the return to the main menu is not a surprise
         host.It.EntityHandlers["CAviPlayer"] = (e, fmt, d) =>
         {
             if (d.Length > 0 && Conv.ToInt(d[0]) == 49000)
             {
-                string vid = d.Length > 1 ? Conv.ToStr(d[1]).ToLowerInvariant() : "";
+                string name = d.Length > 1 ? Conv.ToStr(d[1]) : "";
+                string vid = name.ToLowerInvariant();
+                videoView?.QueueFree(); videoView = null;
+                if (VideoView.Find(portDir, name) is { } ogv)
+                {
+                    videoView = new VideoView(ogv, () => host.It.PostEventInternal("ievntEndVideo", 0, new List<V>()));
+                    AddChild(videoView);
+                    return V.Int(1);
+                }
                 bool death = vid.Contains("dead") || vid.Contains("skeleton") || vid.Contains("undersea") || vid.Contains("mutiny");
                 if (death) ShowCaption("Ви загинули.\nГру завершено.", 4.5f);
                 host.It.PostEventInternal("ievntEndVideo", death ? 4600 : 50, new List<V>());
@@ -485,6 +494,7 @@ public partial class Main : Node
             worldMap.OnEntityDeleted(e);
             if (view != null && ReferenceEquals(view.Ent, e)) { view.QueueFree(); view = null; }
             if (e.Class == "Animals") animalsClear?.Invoke();
+            if (e.Class.Equals("CAviPlayer", StringComparison.OrdinalIgnoreCase) && videoView != null) { videoView.QueueFree(); videoView = null; }
             if (e.Class == "fader" && fader != null) { fader.QueueFree(); fader = null; }
             if (dialogView != null && ReferenceEquals(dialogView.Ent, e)) { dialogView.QueueFree(); dialogView = null; host.It.TimeScale = 1f; }   // the dialog class restores the game speed when it dies
             if (e.Class == "location") GD.Print($"[main] location entity {e.Id} deleted ({e.Root.Path}), view known: {locations.ContainsKey(e)}");
@@ -714,6 +724,7 @@ public partial class Main : Node
     WorldMapView worldMap = null!;
     Action? animalsClear;
     WideScreenView? wideScreen;
+    VideoView? videoView;
     AnimalsView? animalsView;
     bool forceRun;
     int animalsAt = -1;                   // test hook --animals@N: what animals.c sends in fine weather (seagulls over the player, butterflies)
