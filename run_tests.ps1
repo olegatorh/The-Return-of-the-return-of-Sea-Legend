@@ -802,6 +802,42 @@ if ($Quests) {
         $fr = 900; foreach ($ans in @(2, 3, 1, 1, 1, 1, 1, 1, 1, 1)) { $ch += "--answer=$ans@$fr"; $fr += 100 }
         $ch += @("--dump=Characters[#Father+Bernard].quest.church_help@$($fr + 100)", "--dump=Characters[0].QuestInfo.Church_help@$($fr + 100)", "--shot-frame=$($fr + 200)")
         $fail += Invoke-Godot 'q_side_church' $ch 200 @('church_help = "to_greenford"', 'QuestInfo.Church_help')
+        # side quest gambled_girl (the original marks it "does not work, partly lost"): a tavern guest (Habitue_Antigua_1, 20 dice wins, 600+ gold) takes the hero to the room upstairs (record 1),
+        # the hero gambles for the girl (record 2, quest.gambling_with_girl = gambled)
+        $gg = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].location.from_sea=Antigua_port@256', '--set=Characters[0].money=5000@256', '--set=Characters[0].Statistic.GameDice_Win=25@256',
+                '--set=Characters[#Habitue_Antigua_1].Dialog.CurrentNode=gambling_with_girl_1@256', '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300',
+                '--dialog=Habitue_Antigua_1@600')
+        # the entry of this offer is random (the guest re-rolls his mood each day, 1 in 4 he is rude), so the dialog starts at the offer node itself: 1, 1, 2 (go and see her), 1 (exit -> the room)
+        $fr = 700; foreach ($ans in @(1, 1, 2, 1)) { $gg += "--answer=$ans@$fr"; $fr += 100 }
+        # in the room (to_the_room_for_see_girl_2 starts the guest's dialog): "gamble for her" 1 -> 1 -> 1 -> 1 -> 1 (record 2, state gambled)
+        $fr += 500; foreach ($ans in @(1, 1, 1, 1, 1)) { $gg += "--answer=$ans@$fr"; $fr += 100 }
+        $gg += @("--dump=Characters[0].location@$($fr + 300)", "--dump=Characters[0].quest.gambling_with_girl@$($fr + 300)", "--dump=Characters[0].QuestInfo.gambled_girl@$($fr + 300)", "--shot-frame=$($fr + 400)")
+        $fail += Invoke-Godot 'q_side_girl_room' $gg 200 @('Antigua_tavern_upstairs', "node 'speak_in_room_while_see_girl_5'", 'gambling_with_girl = "gambled"', 'QuestInfo.gambled_girl:')
+        # the same run goes on with the girl (Virginie d'Espivant talks to the hero when the guest has left the room; record 4):
+        #   story = hear her out and take her to Falaise de Fleur (she_story_9, passenger, state to_FDF, record 7); prisoner = keep her (state prisoned); leave = "set her free" at she_story_6 (records 8, header closed)
+        foreach ($v in @(@('story', @(2, 1, 1, 1, 1, 1, 1, 1, 1, 1), "node 'she_story_9'", 'gambling_with_girl = "to_FDF"'), @('prisoner', @(1, 1), "node 'exit_prisoned'", 'gambling_with_girl = "prisoned"'),
+                         @('leave', @(2, 1, 1, 1, 1, 1, 2), "node 'she_story_bad'", 'gambling_with_girl'))) {
+            $g2 = $gg[0..($gg.Count - 5)]          # everything up to the last answer of the room, without the dump / shot-frame of the room scenario
+            $f2 = $fr + 500
+            foreach ($ans in $v[1]) { $g2 += "--answer=$ans@$f2"; $f2 += 100 }
+            $g2 += @("--dump=Characters[0].quest.gambling_with_girl@$($f2 + 200)", "--dump=Characters[0].QuestInfo.gambled_girl@$($f2 + 200)", "--shot-frame=$($f2 + 300)")
+            $fail += Invoke-Godot "q_side_girl_$($v[0])" $g2 200 @("node 'speak_in_room_while_see_girl_5'", $v[2], $v[3])
+        }
+        # gambled_girl, Falaise de Fleur: the girl is a passenger (gambled_girl_to_FdF), the hero enters the tavern: Raymond Bouchez and the barmaid sister talk (several actors follow each other), then the girl waits outside
+        $gf = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--call=QuestComplete(gambled_girl_to_FdF)@260', '--call=DoReloadCharacterToLocation(Falaise_De_fleur_tavern,reload,reload1)@300')
+        $fr = 700; foreach ($ans in 1..9) { $gf += "--answer=1@$fr"; $fr += 150 }
+        $gf += @("--dump=Characters[0].location@$($fr + 300)", "--dump=Characters[0].quest.gambling_with_girl@$($fr + 300)", "--dump=Characters[0].QuestInfo.gambled_girl@$($fr + 300)", "--shot-frame=$($fr + 400)")
+        $fail += Invoke-Godot 'q_side_girl_falaise' $gf 200 @('gambling_with_girl = "to_hovernor"')
+        # gambled_girl, the end at the French governor of Tortuga (fra_guber, node "quests"; nation 1 = France, relation 1 neutral / 2 enemy):
+        #   ok = she is brought home (virginie -> "honoured guest" -> 8000, record 14); forgive = enemy of France but she was brought home (4000, record 13); ransom = enemy, state to_hovernor: she is sold for 15000 (record 15)
+        #   (answers count the links in the order the script adds them: in "quests" the "I am leaving" l5 comes first, so the real answer is 2; not an enemy: the governor's menu -> 2 "a matter"; enemy of France: only the girl gets him to talk, 1 -> "quests" at once; accepted states: gambled, prisoned, to_hovernor_2)
+        foreach ($v in @(@('ok', 'to_hovernor_2', 1, @(2, 2, 2, 1, 1), 9000, 'virginie_3', 14), @('forgive', 'to_hovernor_2', 2, @(1, 2, 1, 1, 1), 5000, 'forgive_3', 13), @('ransom', 'prisoned', 2, @(1, 2, 1, 1, 1, 1, 1, 1), 16000, 'ransom_6', 15))) {
+            $gv = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--call=QuestComplete(gambled_girl_to_FdF)@260', "--set=Characters[0].quest.gambling_with_girl=$($v[1])@270", "--call=SetNationRelation2MainCharacter(1,$($v[2]))@270",
+                    '--set=Characters[0].money=1000@270', '--set=Characters[#fra_guber].quest.meeting=1@270', '--call=DoReloadCharacterToLocation(Tortuga_townhall,reload,reload1)@300', '--dialog=fra_guber@700')
+            $fr = 800; foreach ($ans in $v[3]) { $gv += "--answer=$ans@$fr"; $fr += 120 }
+            $gv += @("--dump=Characters[0].money@$($fr + 200)", "--dump=Characters[0].quest.gambling_with_girl@$($fr + 200)", "--dump=Characters[0].QuestInfo.gambled_girl@$($fr + 200)", "--shot-frame=$($fr + 300)")
+            $fail += Invoke-Godot "q_side_girl_end_$($v[0])" $gv 200 @("node '$($v[5])'", "money = `"$($v[4])`"", 'gambling_with_girl = "done"')
+        }
         # English line 7 (seven treasures): Step_7_1 -> Step_7_3 (GenQuestBox of the caves) -> the box of Antigua_Cave opens (OpenBox, itemsbox.ini) -> the gold is handed over (Step_7_4..7_6) -> 70000, quest 8
         $eng7 = @'
 --ctl=Quick_Load@200
