@@ -1,0 +1,300 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using StormScript.Runtime;
+
+namespace SeaDogs;
+
+public partial class SeaView
+{
+    /// <summary>
+    /// Mod module "ShipLights" (mods/sea_lights): the lanterns of the ships at night, and the ability "Put out the lights".
+    /// Every ship carries a stern lantern, a masthead lamp, a bow lamp and two waist lanterns: warm glow sprites (they grow with the distance, so a ship is a glowing dot far off)
+    /// and, for the few ships nearest to the camera, light pools on the deck, the hull and the sails (the world materials are unshaded, so the pools are the same depth-buffer
+    /// light volumes as the street lamps use, IndoorLights.MakePool). The lanterns follow the clock (LocationLamps.Level) and flicker.
+    /// The ability (Abilities menu of every ship of the squadron, only at night) puts the ship's lights out. Effects: STEALTH (an enemy ship notices a dark ship only within DarkRange,
+    /// it keeps the contact until the distance is DarkKeep times larger, and for ShotSeconds after the ship's salvo it sees the flashes up to ShotRange; a ship that does not notice its enemy
+    /// stops attacking and firing) and WORSE AIM (the shot dispersion of the dark ship is multiplied by DarkSpread: the gunners cannot see the target). By day, or with the lights on, nothing changes.
+    /// Settings (mod.ini [config]): Lanterns (1/0), Pools (max ships with deck pools), PoolGain, PoolRadius, GlowSize, DarkRange, DarkKeep, ShotRange, ShotSeconds, DarkSpread, NightLevel,
+    /// Boarding (1/0: torches on the decks of the boarding locations, BoardingLights.cs).
+    /// </summary>
+    sealed class ShipLightsMod : SeaMod
+    {
+        sealed class Lamp { public Node3D Node = null!; public MeshInstance3D Glow = null!; public ShaderMaterial GlowMat = null!; public float Phase; public bool Pool; public MeshInstance3D? PoolNode; public ShaderMaterial? PoolMat; public float PoolK; }
+        sealed class Set { public Node3D Root = null!; public readonly List<Lamp> Lamps = new(); public float K; }
+
+        bool lanterns = true;
+        int poolShips;
+        float poolGain, poolRadius, glowSize, darkRange, darkKeep, shotRange, shotSeconds, darkSpread, nightLevel;
+        float level;                                              // the smoothed lamp level of the sea (0 day .. 1 night)
+        readonly System.Runtime.CompilerServices.ConditionalWeakTable<ShipRt, Set> sets = new();
+        readonly HashSet<ShipRt> dark = new();
+        readonly Dictionary<ShipRt, float> shotAt = new();
+        readonly HashSet<(ShipRt, ShipRt)> noticed = new();
+        static Shader? glowShader;
+        Texture2D? iconOut, iconOutSel, iconOn, iconOnSel;
+        int lastLit = -1, lastPools = -1;
+        bool forceDark = System.Environment.GetEnvironmentVariable("SEADOGS_LIGHTSOUT") == "1";
+
+        static float Now => Time.GetTicksMsec() / 1000f;
+
+        public override void Start()
+        {
+            lanterns = B("Lanterns", true);
+            poolShips = (int)C("Pools", 3f); poolGain = C("PoolGain", 1.0f); poolRadius = C("PoolRadius", 9f); glowSize = C("GlowSize", 1f);
+            darkRange = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_DARKRANGE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var dr) ? dr : C("DarkRange", 420f); darkKeep = Math.Max(1f, C("DarkKeep", 1.6f)); shotRange = C("ShotRange", 900f); shotSeconds = C("ShotSeconds", 25f);
+            darkSpread = Math.Max(1f, C("DarkSpread", 1.35f)); nightLevel = Math.Clamp(C("NightLevel", 0.35f), 0.05f, 1f);
+            BoardingLights.Configure(B("Boarding", true), C("BoardingGain", 1f), (int)C("BoardingTorches", 7f));
+            Log($"ship lights: lanterns {(lanterns ? "on" : "off")}, deck pools on {poolShips} ships; lights out: seen within {darkRange:0} m (keeps {darkKeep:0.0}x, {shotRange:0} m for {shotSeconds:0} s after a salvo), dispersion x{darkSpread:0.00}; boarding torches {(BoardingLights.Enabled ? "on" : "off")}");
+        }
+
+        /// <summary>The ship has its lights put out (the ability).</summary>
+        public bool IsDark(ShipRt s) => dark.Contains(s);
+
+        /// <summary>Night enough for the lights to matter (the stealth works only then).</summary>
+        bool Night => level >= nightLevel;
+
+        public override void Tick(float dt)
+        {
+            if (!Sea.Active || !Sea.HasPlayerShip) { if (dark.Count > 0) { dark.Clear(); noticed.Clear(); shotAt.Clear(); } level = 0f; return; }
+            dt = Math.Min(dt, 0.1f);
+            float tgt = LocationLamps.Level(LocationLamps.Hour(Sea.it));
+            float prev = level;
+            level += (tgt - level) * (1f - MathF.Exp(-dt / 1.4f));
+            if (Math.Abs(tgt - level) < 0.002f) level = tgt;
+            // the ability lapses at day: the lights of the next night are on again
+            if (tgt <= 0.02f && dark.Count > 0) { dark.Clear(); noticed.Clear(); Log("day: the lights of the ships are on again"); }
+            if (forceDark && Night && Sea.ships.FirstOrDefault(x => x.IsPlayer) is { } pl && !dark.Contains(pl)) { forceDark = false; SetDark(pl, true); }       // test hook SEADOGS_LIGHTSOUT=1
+            if (!lanterns) return;
+            var cam = Sea.Cam;
+            var ranked = Sea.ships.Where(s => !s.Dying && GodotObject.IsInstanceValid(s.Node) && s.Node.Visible).OrderBy(s => cam.GlobalPosition.DistanceSquaredTo(s.Node.GlobalPosition)).ToList();
+            int lit = 0, pools = 0;
+            foreach (var s in ranked)
+            {
+                var set = SetOf(s);
+                if (set == null) continue;
+                float want = level * (dark.Contains(s) ? 0f : 1f);
+                set.K += (want - set.K) * (1f - MathF.Exp(-dt / 0.6f));
+                if (Math.Abs(want - set.K) < 0.003f) set.K = want;
+                bool poolsOn = ranked.IndexOf(s) < poolShips && set.K > 0.01f;
+                foreach (var l in set.Lamps)
+                {
+                    float fl = 0.88f + 0.12f * MathF.Sin(Now * 7.3f + l.Phase) * MathF.Sin(Now * 3.1f + l.Phase * 1.7f);
+                    float k = set.K * fl;
+                    l.Glow.Visible = set.K > 0.01f;
+                    if (l.Glow.Visible) { l.GlowMat.SetShaderParameter("level", k); lit++; }
+                    if (l.PoolNode != null && l.PoolMat != null)
+                    {
+                        l.PoolNode.Visible = poolsOn;
+                        if (poolsOn)
+                        {
+                            l.PoolMat.SetShaderParameter("gain", k * l.PoolK * poolGain);
+                            l.PoolMat.SetShaderParameter("lpos", l.PoolNode.GlobalPosition);
+                            IndoorLights.SetTint(l.PoolMat, true);
+                            pools++;
+                        }
+                    }
+                }
+            }
+            if (lit != lastLit || pools != lastPools) { lastLit = lit; lastPools = pools; if (lit > 0 || prev > 0) Log($"{lit} lanterns glow, {pools} deck pools (lamp level {level:0.00}, {dark.Count} ship(s) dark)"); }
+        }
+
+        Set? SetOf(ShipRt s)
+        {
+            if (sets.TryGetValue(s, out var set) && GodotObject.IsInstanceValid(set.Root)) return set;
+            if (s.Node.GetChildCount() == 0) return null;
+            set = Build(s);
+            sets.AddOrUpdate(s, set);
+            return set;
+        }
+
+        /// <summary>The lanterns of a ship, placed from its model: the bow is where the bowsprit is, the stern the other end of the hull.</summary>
+        Set Build(ShipRt s)
+        {
+            glowShader ??= new Shader { Code = GlowCode };
+            var set = new Set { Root = new Node3D { Name = "ShipLights" } };
+            s.Node.AddChild(set.Root);
+            // the hull box in the node's space (the first child is the hull "korpus")
+            Aabb box = default; bool have = false;
+            var hullNode = s.Node.GetChildren().OfType<Node3D>().FirstOrDefault(n => n.Name != "ShipLights");
+            if (hullNode != null)
+            {
+                var meshes = hullNode.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>().ToList();
+                if (hullNode is MeshInstance3D hm) meshes.Add(hm);
+                foreach (var mi in meshes)
+                {
+                    if (mi.Mesh == null || mi.Name.ToString().StartsWith("Flag", StringComparison.Ordinal) || mi.Name.ToString() == "Wake") continue;
+                    var b = hullNode.Transform * (ReferenceEquals(mi, hullNode) ? mi.GetAabb() : mi.Transform * mi.GetAabb());
+                    box = have ? box.Merge(b) : b; have = true;
+                }
+            }
+            if (!have) box = new Aabb(new Vector3(-s.Width / 2, -1, -s.Length / 2), new Vector3(s.Width, s.Height * 0.4f, s.Length));
+            var bowsprit = s.Masts.FirstOrDefault(m => m.Bowsprit);
+            var main = s.Masts.Where(m => !m.Bowsprit).OrderByDescending(m => m.Top).FirstOrDefault();
+            // direction to the stern in the ship's space (along z): away from the bowsprit
+            float sternSign = 1f;
+            if (bowsprit != null && main != null) sternSign = main.Node.Position.Z >= bowsprit.Node.Position.Z ? 1f : -1f;
+            else if (bowsprit != null) sternSign = bowsprit.Node.Position.Z >= box.GetCenter().Z ? -1f : 1f;
+            float zStern = sternSign > 0 ? box.End.Z : box.Position.Z, zBow = sternSign > 0 ? box.Position.Z : box.End.Z;
+            float deckY = s.Masts.Count > 0 ? s.Masts.Where(m => !m.Bowsprit).Select(m => m.Node.Position.Y).DefaultIfEmpty(box.Position.Y + box.Size.Y * 0.5f).Max() : box.Position.Y + box.Size.Y * 0.5f;
+            float hw = Math.Max(0.5f, box.Size.X * 0.5f);
+            float L = Math.Abs(zStern - zBow);
+            float sternZ = zStern - sternSign * L * 0.07f, bowZ = zBow + sternSign * L * 0.06f;
+            float sternY = Math.Max(deckY + 1.0f, box.Position.Y + box.Size.Y * 0.62f);
+            AddLamp(set, new Vector3(0f, sternY, sternZ), 1.15f, new Color(1f, 0.72f, 0.36f), true, 1.0f, 8f);
+            if (main != null) AddLamp(set, main.Node.Position + new Vector3(0f, main.Top * 0.9f, 0f), 0.7f, new Color(1f, 0.85f, 0.55f), false, 0f, 0f);
+            AddLamp(set, new Vector3(0f, deckY + 0.8f, bowZ), 0.6f, new Color(1f, 0.7f, 0.34f), false, 0f, 0f);
+            float midZ = main != null ? main.Node.Position.Z : (zStern + zBow) / 2f;
+            AddLamp(set, new Vector3(hw * 0.75f, deckY + 1.2f, midZ), 0.5f, new Color(1f, 0.66f, 0.3f), true, 0.8f, 7f);
+            AddLamp(set, new Vector3(-hw * 0.75f, deckY + 1.2f, midZ), 0.5f, new Color(1f, 0.66f, 0.3f), false, 0f, 0f);
+            Log($"lanterns of {s.TypeName}: hull y {box.Position.Y:0.0}..{box.End.Y:0.0} z {box.Position.Z:0.0}..{box.End.Z:0.0}, stern at {(sternSign > 0 ? "+z" : "-z")}, deck y {deckY:0.0}");
+            return set;
+        }
+
+        void AddLamp(Set set, Vector3 pos, float size, Color col, bool pool, float poolK, float radiusScale)
+        {
+            var lamp = new Lamp { Phase = Random.Shared.NextSingle() * 20f };
+            lamp.Node = new Node3D { Position = pos, Name = "Lantern" };
+            set.Root.AddChild(lamp.Node);
+            lamp.GlowMat = new ShaderMaterial { Shader = glowShader, RenderPriority = 12 };
+            lamp.GlowMat.SetShaderParameter("col", new Vector3(col.R, col.G, col.B));
+            lamp.GlowMat.SetShaderParameter("size", size * glowSize);
+            lamp.GlowMat.SetShaderParameter("level", 0f);
+            lamp.Glow = new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One }, MaterialOverride = lamp.GlowMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, ExtraCullMargin = 50f, Visible = false, Name = "Glow" };
+            lamp.Node.AddChild(lamp.Glow);
+            if (pool)
+            {
+                var (node, mat) = IndoorLights.MakePool(lamp.Node, "ShipLightPool", new Color(1f, 0.62f, 0.28f), new Vector3(0.25f, 1.1f, 0.22f), poolRadius * radiusScale / 8f, 0.05f);
+                lamp.PoolNode = node; lamp.PoolMat = mat; lamp.PoolK = poolK; lamp.Pool = true;
+            }
+            set.Lamps.Add(lamp);
+        }
+
+        // ----- the ability and its effects -----
+        public override void Abilities(ShipRt s, List<ModAbility> list)
+        {
+            bool isDark = dark.Contains(s);
+            if (!isDark && !Night) return;                          // by day there is nothing to put out
+            MakeIcons();
+            list.Add(new ModAbility
+            {
+                Id = "mod:lights",
+                Label = isDark ? "Запалити вогні" : "Погасити вогні",
+                Icon = isDark ? iconOn : iconOut, IconSelected = isDark ? iconOnSel : iconOutSel,
+            });
+        }
+
+        public override bool UseAbility(string id, ShipRt s)
+        {
+            if (id != "mod:lights") return false;
+            SetDark(s, !dark.Contains(s));
+            return true;
+        }
+
+        /// <summary>Puts the lights of a ship out / on (the ability; also a test hook).</summary>
+        public void SetDark(ShipRt s, bool on)
+        {
+            if (on) dark.Add(s); else dark.Remove(s);
+            noticed.RemoveWhere(k => ReferenceEquals(k.Item2, s));
+            string name = s.Chr.Get("id")?.Value ?? "?";
+            Log($"{name}: lights {(on ? "out" : "on")}");
+            if (s.IsPlayer || true) Sea.ModMessage(on ? (s.IsPlayer ? "Вогні погашено: у темряві нас помітять лише зблизька, але цілитися важче." : "Корабель гасить вогні.") : (s.IsPlayer ? "Ліхтарі запалено." : "Корабель запалює вогні."));
+        }
+
+        public override bool Unseen(ShipRt viewer, ShipRt target)
+        {
+            if (!Night || !dark.Contains(target)) return false;
+            float d = Dist(viewer, target);
+            float range = darkRange;
+            if (shotAt.TryGetValue(target, out var t) && Now - t < shotSeconds) range = Math.Max(range, shotRange);        // the flashes of its guns give it away
+            var key = (viewer, target);
+            if (d <= range) { noticed.Add(key); return false; }
+            if (noticed.Contains(key) && d <= range * darkKeep) return false;                                                // a contact is kept until the target is clearly gone
+            noticed.Remove(key);
+            return true;
+        }
+
+        public override float Spread(ShipRt s) => Night && dark.Contains(s) ? darkSpread : 1f;
+
+        public override void Fired(ShipRt s) { if (dark.Contains(s)) shotAt[s] = Now; }
+
+        // ----- the icon of the menu item: a lantern, drawn here (the game's ability atlas has no free cell) -----
+        void MakeIcons()
+        {
+            if (iconOut != null) return;
+            var proto = Sea.CmdIcon(6, 0, false);
+            int w = proto != null ? Math.Max(24, (int)proto.GetSize().X) : 64, h = proto != null ? Math.Max(24, (int)proto.GetSize().Y) : 64;
+            iconOut = Draw(w, h, true, false); iconOutSel = Draw(w, h, true, true);
+            iconOn = Draw(w, h, false, false); iconOnSel = Draw(w, h, false, true);
+        }
+
+        static Texture2D Draw(int w, int h, bool lit, bool sel)
+        {
+            var img = Image.CreateEmpty(w, h, false, Image.Format.Rgba8);
+            var frame = sel ? new Color(0.95f, 0.8f, 0.4f) : new Color(0.62f, 0.7f, 0.82f);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    float t = y / (float)h;
+                    var c = new Color(0.07f + 0.04f * t, 0.12f + 0.06f * t, 0.28f + 0.1f * t);
+                    int bw = Math.Max(2, w / 24);
+                    if (x < bw || y < bw || x >= w - bw || y >= h - bw) c = frame;
+                    img.SetPixel(x, y, c);
+                }
+            float cx = w / 2f, top = h * 0.2f, bot = h * 0.78f;
+            var metal = new Color(0.16f, 0.14f, 0.13f);
+            var glass = lit ? new Color(1f, 0.78f, 0.38f) : new Color(0.28f, 0.3f, 0.36f);
+            // the ring on top, the roof, the glass body, the base
+            for (int y = (int)(h * 0.14f); y < (int)(h * 0.2f); y++) for (int x = (int)(cx - w * 0.08f); x < (int)(cx + w * 0.08f); x++) img.SetPixel(x, y, metal);
+            for (int y = (int)top; y < (int)(h * 0.3f); y++)
+            {
+                float half = w * (0.1f + 0.2f * (y - top) / (h * 0.1f));
+                for (int x = (int)(cx - half); x < (int)(cx + half); x++) img.SetPixel(x, y, metal);
+            }
+            for (int y = (int)(h * 0.3f); y < (int)bot; y++)
+            {
+                float k = (y - h * 0.3f) / (bot - h * 0.3f);
+                float half = w * (0.3f - 0.05f * k);
+                for (int x = (int)(cx - half); x < (int)(cx + half); x++)
+                {
+                    bool bar = Math.Abs(x - cx) < 1.2f || Math.Abs(Math.Abs(x - cx) - half) < 1.5f;
+                    float glow = lit ? 1f - 0.45f * Math.Abs(x - cx) / half : 1f;
+                    img.SetPixel(x, y, bar ? metal : new Color(glass.R * glow, glass.G * glow, glass.B * glow));
+                }
+            }
+            for (int y = (int)bot; y < (int)(h * 0.86f); y++) for (int x = (int)(cx - w * 0.33f); x < (int)(cx + w * 0.33f); x++) img.SetPixel(x, y, metal);
+            if (lit)                                                                // a slash across: "put out"
+            {
+                for (int i = -2; i <= 2; i++)
+                    for (int s2 = 0; s2 < Math.Min(w, h) * 0.9f; s2++)
+                    {
+                        int x = (int)(w * 0.06f + s2), y = (int)(h * 0.94f - s2) + i;
+                        if (x >= 0 && x < w && y >= 0 && y < h) img.SetPixel(x, y, new Color(0.9f, 0.2f, 0.18f));
+                    }
+            }
+            return ImageTexture.CreateFromImage(img);
+        }
+
+        const string GlowCode = @"
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, fog_disabled, cull_disabled;
+uniform vec3 col = vec3(1.0, 0.7, 0.35);
+uniform float size = 1.0;
+uniform float level = 1.0;
+void vertex() {
+    vec3 c = MODEL_MATRIX[3].xyz;
+    float d = length(c - CAMERA_POSITION_WORLD);
+    float k = max(1.0, d * 0.010);                       // grows with the distance: a far lantern stays a visible point of light
+    MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+    VERTEX *= size * k * 2.4;
+}
+void fragment() {
+    float r = length(UV * 2.0 - 1.0);
+    float halo = pow(max(1.0 - r, 0.0), 2.4);
+    float core = smoothstep(0.22, 0.0, r);
+    ALBEDO = col * (halo * 0.9 + core * 1.4) * level;
+    ALPHA = 1.0;
+}";
+    }
+}

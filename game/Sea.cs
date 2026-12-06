@@ -799,6 +799,7 @@ public partial class SeaView : Node3D
     {
         float tx = s.X, tz = s.Z;
         ShipRt? tgt = s.TaskTarget != null ? ships.FirstOrDefault(o => ReferenceEquals(o.Chr, s.TaskTarget) && !o.Dying) : null;
+        if (tgt != null && s.Task is 1 or 5 or 8 && ModUnseen(s, tgt)) tgt = null;                                         // a mod hides the target (the player's ship with the lights out): the attack is dropped
         int task = s.Task;
         bool go = true, away = false, match = false, attackSlow = false; float standoff = 0f;
         if (task == 4) { tgt = GroupLeader(s.TaskGroup); if (tgt == s) tgt = null; task = 3; }   // AITASK_DEFEND_GROUP: keep with the group's leader like a defender

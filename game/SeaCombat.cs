@@ -195,6 +195,7 @@ public partial class SeaView
         bool enough = EnoughBalls(s, bort);
         float v0 = Math.Max(10f, F(sh, "Cannons.SpeedV0", 50f));
         float rad = Conv.ToFloat(it.FireEvent("ShpGetBortFireDelta", new List<V> { V.A(s.Chr), V.Float(target.X), V.Float(target.Y), V.Float(target.Z) }));
+        rad *= ModSpread(s);
         if (noSpreadOnce) rad = 0f;
         float ra = Random.Shared.NextSingle() * MathF.Tau;
         target += new Vector3(rad * MathF.Sin(ra), 0f, rad * MathF.Cos(ra));
@@ -218,6 +219,7 @@ public partial class SeaView
         int fired = shots.Count;
         if (partial) GD.Print($"[guns] {s.Chr.Get("id")?.Value} {bort}: {(aiReason != null ? "AI " : "")}fired {fired} of {chargedBefore} charged guns ({guns.Count(g => !g.Damaged)} intact){(aiReason != null ? $" (reason: {aiReason})" : "")}; reload restarts for these {fired} only, the others keep their progress");
         if (fired == 0) return;                                                            // the HUD learns it from SHIP_NOT_ENOUGH_BALLS (TickCombat)
+        ModFired(s);
         float dist = MathF.Sqrt((target.X - s.X) * (target.X - s.X) + (target.Z - s.Z) * (target.Z - s.Z));
         GD.Print($"[sea] {s.Chr.Get("id")?.Value} fires {fired} cannons of {bort}, aim {dist:0} m (spread {rad:0} m), delays {shots.Min(q => q.at - clock):0.0}-{shots.Max(q => q.at - clock):0.0} s, {guns.Count(g => g.Damaged)} damaged");
         it.FireEvent("Ship_Bort_Fire", new List<V> { V.Int(s.Index), V.A(s.Chr), V.Str(bort), V.Float(target.X), V.Float(target.Y), V.Float(target.Z), V.Float(fdir.X), V.Float(fdir.Y), V.Float(fdir.Z) });
@@ -368,7 +370,7 @@ public partial class SeaView
         {
             if (s.IsPlayer || s.Task != 1 || s.TaskTarget == null) continue;
             var tgt = ships.FirstOrDefault(o => ReferenceEquals(o.Chr, s.TaskTarget));
-            if (tgt == null) continue;
+            if (tgt == null || ModUnseen(s, tgt)) continue;                                           // a mod hides the target (lights out at night): no shooting at what is not seen
             var ssh = s.Chr.Find("Ship", false);
             float range = MaxFireDistance(s.Cannons.Count > 0 ? s.Cannons.Average(c => c.pos.Y) : 3f, F(ssh, "Cannons.SpeedV0", 50f), F(ssh, "Cannons.FireAngMax", 0.6f));
             float d = Dist(s, tgt);

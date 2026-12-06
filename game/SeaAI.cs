@@ -125,7 +125,7 @@ public partial class SeaView
             s.CheckT = CheckSituationPeriod;
             float minEnemy = 100000f;
             foreach (var o in ships)
-                if (o != s && !o.Dying && Relation(s.Index, o.Index) == 2) minEnemy = Math.Min(minEnemy, Dist(s, o));
+                if (o != s && !o.Dying && Relation(s.Index, o.Index) == 2 && !ModUnseen(s, o)) minEnemy = Math.Min(minEnemy, Dist(s, o));
             SetF(s.Chr.Find("SeaAI.Update.Situation", true)!, "MinEnemyDistance", minEnemy);
             it.FireEvent("Shp_ChkSituation", new List<V> { V.A(s.Chr), V.A(s.Chr) });
         }

@@ -218,7 +218,10 @@ public partial class SeaView
                 break;
             case MenuLevel.Charge: Launch(menuCommand, item.Target, ""); break;
             case MenuLevel.Speed: Launch(menuCommand, -1, item.Loc); break;
-            case MenuLevel.Ability: Launch(item.Id, -1, ""); break;
+            case MenuLevel.Ability:
+                if (item.Id.StartsWith("mod:", StringComparison.Ordinal)) { int who = menuChar; CloseCommands(); if (ships.FirstOrDefault(x => x.Index == who) is { } ws) ModUseAbility(item.Id, ws); }
+                else Launch(item.Id, -1, "");
+                break;
         }
     }
 
@@ -270,6 +273,11 @@ public partial class SeaView
                 if ((int)Conv.ParseFloatPrefix(a.Get("enable")?.Value) == 0) continue;
                 int tex = (int)F(a, "texNum", 6), pic = (int)F(a, "picNum", 0);
                 menuItems.Add(new HudMenuItem { Icon = CmdIcon(tex, pic, false), IconSelected = CmdIcon(tex, pic, true), Label = AbilityNote(a), Id = a.Get("event")?.Value ?? "" });
+            }
+            if (p != null && Companions(p).FirstOrDefault(x => x.Index == menuChar) is { } who)    // abilities that mods add (the lights of the ship ...): for the ships of the squadron
+            {
+                var extra = new List<ModAbility>(); ModAbilities(who, extra);
+                foreach (var x in extra) menuItems.Add(new HudMenuItem { Icon = x.Icon, IconSelected = x.IconSelected ?? x.Icon, Label = x.Label, Id = x.Id });
             }
             if (menuItems.Count == 0) { menuNote = "Немає доступних здібностей"; ShowCommands(menuChar); }
             else AddCancel();

@@ -60,6 +60,7 @@ public partial class LocationView : Node3D
         LocationLamps.Tick(this, it, dt);
         IndoorLights.Tick(this, it, dt);
         NightGlow.Tick(this, dt);
+        BoardingLights.Tick(this, it, dt);
         foreach (var (node, sp) in spinners) node.Rotation += sp * dt;
         foreach (var (mats, sp) in sliders)
         {
