@@ -2,12 +2,18 @@
 @@ file: DIALOGS/Common_Tavern.c
 @@ find: Link.l4 = "Увы, я уже ухожу, " + NPChar.name + ". До встречи.";
 @@ insert-before:
-				Link.l5 = TavHunt_AskLink();
-				Link.l5.go = "TavHunt_ask";
+				if (AQ_On("TavernHunt") == 1)
+				{
+					Link.l5 = TavHunt_AskLink();
+					Link.l5.go = "TavHunt_ask";
+				}
 @@ find: Link.l4 = "Пожалуй, загляну к тебе попозже.";
 @@ insert-before:
-			Link.l5 = TavHunt_AskLink();
-			Link.l5.go = "TavHunt_ask";
+			if (AQ_On("TavernHunt") == 1)
+			{
+				Link.l5 = TavHunt_AskLink();
+				Link.l5.go = "TavHunt_ask";
+			}
 @@ find: case "quest lines":
 @@ insert-before:
 		case "TavHunt_ask":

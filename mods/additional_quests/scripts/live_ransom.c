@@ -14,7 +14,7 @@
 
 void LiveRansom_Init()
 {
-	Mod_Log("live_ransom: ready, offer chance " + Mod_Config("live_ransom", "OfferChance", "60") + "%, pay factor " + Mod_Config("live_ransom", "PayFactor", "2.0"));
+	Mod_Log("live_ransom: ready, offer chance " + Mod_Config("additional_quests", "LiveRansom.OfferChance", "60") + "%, pay factor " + Mod_Config("additional_quests", "LiveRansom.PayFactor", "2.0"));
 }
 
 // ------------------------------------------------------------------------------------------------ names (Ukrainian forms)
@@ -98,7 +98,7 @@ int LiveRansom_NationOk(int gn, int n)
 	if (n == gn) return 0;
 	if (n == PIRATE) return 0;
 	if (GetNationRelation(gn, n) != RELATION_ENEMY) return 0;
-	sList = Mod_Config("live_ransom", "Nations", "");
+	sList = Mod_Config("additional_quests", "LiveRansom.Nations", "");
 	if (sList != "")
 	{
 		if (findSubStr(sList, NationShortName(n), 0) < 0) return 0;
@@ -125,7 +125,7 @@ void LiveRansom_TodayOffer(ref NPChar)
 		Mod_Log("live_ransom: governor " + NPChar.id + " has no hostile nation to order");
 		return;
 	}
-	if (rand(99) >= sti(Mod_Config("live_ransom", "OfferChance", "60")))
+	if (rand(99) >= sti(Mod_Config("additional_quests", "LiveRansom.OfferChance", "60")))
 	{
 		Mod_Log("live_ransom: governor " + NPChar.id + " has no order today");
 		return;
@@ -140,8 +140,8 @@ void LiveRansom_TodayOffer(ref NPChar)
 			k--;
 		}
 	}
-	rank = sti(Mod_Config("live_ransom", "RankBase", "2")) + makeint(sti(rMe.rank) / 3) + rand(sti(Mod_Config("live_ransom", "RankExtra", "2")));
-	days = sti(Mod_Config("live_ransom", "Days", "20")) + rand(sti(Mod_Config("live_ransom", "DaysExtra", "10")));
+	rank = sti(Mod_Config("additional_quests", "LiveRansom.RankBase", "2")) + makeint(sti(rMe.rank) / 3) + rand(sti(Mod_Config("additional_quests", "LiveRansom.RankExtra", "2")));
+	days = sti(Mod_Config("additional_quests", "LiveRansom.Days", "20")) + rand(sti(Mod_Config("additional_quests", "LiveRansom.DaysExtra", "10")));
 	NPChar.liveRansom.has = 1;
 	NPChar.liveRansom.nation = n;
 	NPChar.liveRansom.rank = rank;
@@ -225,7 +225,7 @@ int LiveRansom_Price(ref rPr, ref NPChar)
 		if (sti(rPr.nation) == PIRATE) iBase = iBase / 6;
 		else iBase = iBase / 3;
 	}
-	return makeint(iBase * stf(Mod_Config("live_ransom", "PayFactor", "2.0")));
+	return makeint(iBase * stf(Mod_Config("additional_quests", "LiveRansom.PayFactor", "2.0")));
 }
 
 string LiveRansom_StatusText()

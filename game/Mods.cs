@@ -60,9 +60,18 @@ public static class Mods
     /// <summary>The engine modules a mod.ini may name in <c>engine =</c>; implemented by the SeaView partial classes (SeaMods.cs).</summary>
     public static readonly string[] EngineModules = { "SailingWeather", "SeaFog", "ShipCosmetics", "SeaSurvivors", "RescueOp", "ConvoyEscort" };
 
-    /// <summary>Old ids of mods that were merged into another one (saves/mods_state.ini, SEADOGS_MODS / SEADOGS_MODCFG, Mod_Config in scripts still name them).</summary>
-    static readonly Dictionary<string, string> Aliases = new(StringComparer.OrdinalIgnoreCase) { ["sailing_weather"] = "sea_weather", ["sea_fog"] = "sea_weather" };
-    static string Canon(string id) => Aliases.TryGetValue(id.Trim(), out var n) ? n : id.Trim();
+    /// <summary>Old ids of mods that were merged into another one (saves/mods_state.ini, SEADOGS_MODS / SEADOGS_MODCFG, Mod_Config in scripts still name them).
+    /// KeyPrefix: the merged mod gives the settings of a former mod this prefix ("tavern_hunt.Days" = "additional_quests.TavernHunt.Days"); empty = the keys did not change.</summary>
+    static readonly Dictionary<string, (string Id, string KeyPrefix)> Aliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["sailing_weather"] = ("sea_weather", ""), ["sea_fog"] = ("sea_weather", ""),
+        ["tavern_hunt"] = ("additional_quests", "TavernHunt."), ["live_ransom"] = ("additional_quests", "LiveRansom."), ["rescue_op"] = ("additional_quests", "RescueOp."),
+        ["courier"] = ("additional_quests", "Courier."), ["yard_orders"] = ("additional_quests", "YardOrders."), ["tavern_duel"] = ("additional_quests", "TavernDuel."),
+        ["multi_convoy"] = ("additional_quests", "MultiConvoy."),
+    };
+    static string Canon(string id) => Aliases.TryGetValue(id.Trim(), out var n) ? n.Id : id.Trim();
+    /// <summary>The key of [config] of the merged mod for a key written for an old id (Mod_Config("tavern_hunt", "Days") -> "TavernHunt.Days").</summary>
+    static string AliasKey(string id, string key) => Aliases.TryGetValue(id.Trim(), out var n) ? n.KeyPrefix + key : key;
 
     public static ModInfo? Find(string id) { id = Canon(id); return All.FirstOrDefault(m => m.Id.Equals(id, StringComparison.OrdinalIgnoreCase)); }
     public static bool IsEnabled(string id) => Find(id) is { Enabled: true };
@@ -79,12 +88,13 @@ public static class Mods
         StatePath = Path.Combine(dir, "mods_state.ini");
         if (!File.Exists(StatePath)) return;
         if (IniFile.Load(StatePath, utf8: true).Get("enabled") is { } sec)
+        {
             foreach (var (k, v) in sec.Lines)
-            {
-                bool on = v.Trim() is not ("0" or "false" or "off" or "no");
-                if (Aliases.ContainsKey(k)) State.TryAdd(Canon(k), on);                          // an old id: counts unless the new id is named too
-                else State[k] = on;
-            }
+                if (!Aliases.ContainsKey(k)) State[k] = v.Trim() is not ("0" or "false" or "off" or "no");
+            foreach (var (k, v) in sec.Lines)                                                    // old ids of merged mods: count unless the new id is named too; the merged mod is on if any of its old ones was on
+                if (Aliases.ContainsKey(k) && !(sec.Lines.Any(l => l.Key.Equals(Canon(k), StringComparison.OrdinalIgnoreCase))))
+                    State[Canon(k)] = (State.TryGetValue(Canon(k), out var was) && was) || v.Trim() is not ("0" or "false" or "off" or "no");
+        }
     }
 
     /// <summary>The player switches a mod on / off: remembered in the state file, takes effect at the next start of the game.</summary>
@@ -173,7 +183,7 @@ public static class Mods
                     int dot = kv.IndexOf('.'), eq = kv.IndexOf('=');
                     if (dot < 0 || eq < dot || !Canon(kv.Substring(0, dot)).Equals(id, StringComparison.OrdinalIgnoreCase)) continue;
                     m.Config ??= new IniFile.Section("config");
-                    m.Config.Lines.Insert(0, (kv.Substring(dot + 1, eq - dot - 1).Trim(), kv.Substring(eq + 1).Trim()));
+                    m.Config.Lines.Insert(0, (AliasKey(kv.Substring(0, dot), kv.Substring(dot + 1, eq - dot - 1).Trim()), kv.Substring(eq + 1).Trim()));
                 }
                 All.Add(m);
             }
@@ -204,7 +214,7 @@ public static class Mods
         it.HostFunctions["mod_config"] = a =>
         {
             string def = a.Length > 2 ? Conv.ToStr(a[2]) : "";
-            return V.Str(a.Length > 1 && Find(Conv.ToStr(a[0])) is { } m ? m.Cfg(Conv.ToStr(a[1]), def) : def);
+            return V.Str(a.Length > 1 && Find(Conv.ToStr(a[0])) is { } m ? m.Cfg(AliasKey(Conv.ToStr(a[0]), Conv.ToStr(a[1])), def) : def);
         };
         it.HostFunctions["mod_log"] = a => { GD.Print("[mod] " + (a.Length > 0 ? Conv.ToStr(a[0]) : "")); return V.Void; };
     }

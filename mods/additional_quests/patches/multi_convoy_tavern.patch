@@ -2,7 +2,7 @@
 @@ file: DIALOGS/Common_Tavern.c
 @@ find: link.l9.go = "GenNotAtWork";
 @@ insert-after:
-            if (sti(Pchar.Ship.Type) != SHIP_NOTUSED)
+            if (AQ_On("MultiConvoy") == 1 && sti(Pchar.Ship.Type) != SHIP_NOTUSED)
             {
                 Link.l8 = "Чи не знаєш купців, які пливуть групою й шукають ескорт?";
                 Link.l8.go = "mc_offer";

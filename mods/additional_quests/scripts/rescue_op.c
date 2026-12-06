@@ -80,6 +80,7 @@ void RescueOp_NextDay()
 int RescueOp_ShowLink(ref npc, string today)
 {
 	ref pc = GetMainCharacter();
+	if (AQ_On("RescueOp") == 0) return 0;
 	string st = RescueOp_State();
 	if (st == "active" || st == "aboard" || st == "failed")
 	{
@@ -92,7 +93,7 @@ int RescueOp_ShowLink(ref npc, string today)
 	{
 		npc.rescueop_day = today;
 		npc.rescueop_news = 0;
-		if (rand(99) < makeint(100.0 * stf(Mod_Config("rescue_op", "Chance", "0.5")))) npc.rescueop_news = 1;
+		if (rand(99) < makeint(100.0 * stf(Mod_Config("additional_quests", "RescueOp.Chance", "0.5")))) npc.rescueop_news = 1;
 	}
 	return sti(npc.rescueop_news);
 }
@@ -102,8 +103,8 @@ void RescueOp_Prepare(ref npc)
 {
 	ref pc = GetMainCharacter();
 	string here = GetIslandByCityName(npc.city);
-	string forced = Mod_Config("rescue_op", "Island", "");
-	string forcedLoc = Mod_Config("rescue_op", "Locator", "");
+	string forced = Mod_Config("additional_quests", "RescueOp.Island", "");
+	string forcedLoc = Mod_Config("additional_quests", "RescueOp.Locator", "");
 	string id, sName;
 	int cand[16];
 	int i, n, idx, k, cnt, total, days;
@@ -117,7 +118,7 @@ void RescueOp_Prepare(ref npc)
 		hx = stf(worldMap.islands.(here).position.x);
 		hz = stf(worldMap.islands.(here).position.z);
 	}
-	maxDist = stf(Mod_Config("rescue_op", "MaxDist", "1100"));
+	maxDist = stf(Mod_Config("additional_quests", "RescueOp.MaxDist", "1100"));
 
 	idx = -1;
 	if (forced != "") idx = FindIsland(forced);
@@ -163,13 +164,13 @@ void RescueOp_Prepare(ref npc)
 	lx = stf(arl.x);
 	lz = stf(arl.z);
 
-	total = sti(Mod_Config("rescue_op", "MinSurvivors", "3"));
-	total = total + rand(sti(Mod_Config("rescue_op", "MaxSurvivors", "8")) - total);
-	if (sti(Mod_Config("rescue_op", "Survivors", "0")) > 0) total = sti(Mod_Config("rescue_op", "Survivors", "0"));
+	total = sti(Mod_Config("additional_quests", "RescueOp.MinSurvivors", "3"));
+	total = total + rand(sti(Mod_Config("additional_quests", "RescueOp.MaxSurvivors", "8")) - total);
+	if (sti(Mod_Config("additional_quests", "RescueOp.Survivors", "0")) > 0) total = sti(Mod_Config("additional_quests", "RescueOp.Survivors", "0"));
 
-	days = sti(Mod_Config("rescue_op", "DaysBase", "4")) + makeint(dist / stf(Mod_Config("rescue_op", "MapPerDay", "70")));
-	if (days > sti(Mod_Config("rescue_op", "MaxDays", "24"))) days = sti(Mod_Config("rescue_op", "MaxDays", "24"));
-	if (sti(Mod_Config("rescue_op", "Days", "0")) > 0) days = sti(Mod_Config("rescue_op", "Days", "0"));
+	days = sti(Mod_Config("additional_quests", "RescueOp.DaysBase", "4")) + makeint(dist / stf(Mod_Config("additional_quests", "RescueOp.MapPerDay", "70")));
+	if (days > sti(Mod_Config("additional_quests", "RescueOp.MaxDays", "24"))) days = sti(Mod_Config("additional_quests", "RescueOp.MaxDays", "24"));
+	if (sti(Mod_Config("additional_quests", "RescueOp.Days", "0")) > 0) days = sti(Mod_Config("additional_quests", "RescueOp.Days", "0"));
 
 	DeleteAttribute(pc, "rescueop");
 	pc.rescueop.state = "offer";
@@ -184,8 +185,8 @@ void RescueOp_Prepare(ref npc)
 	pc.rescueop.rescued = 0;
 	pc.rescueop.days = days;
 	pc.rescueop.left = days;
-	pc.rescueop.perhead = sti(Mod_Config("rescue_op", "PayPerHead", "300")) + 20 * sti(pc.rank);
-	pc.rescueop.bonus = pc.rescueop.perhead * total * sti(Mod_Config("rescue_op", "BonusPct", "50")) / 100;
+	pc.rescueop.perhead = sti(Mod_Config("additional_quests", "RescueOp.PayPerHead", "300")) + 20 * sti(pc.rank);
+	pc.rescueop.bonus = pc.rescueop.perhead * total * sti(Mod_Config("additional_quests", "RescueOp.BonusPct", "50")) / 100;
 	pc.rescueop.cause = rand(2);
 	switch (rand(7))
 	{

@@ -2,8 +2,11 @@
 @@ file: DIALOGS/Common_Tavern.c
 @@ find: Link.l2 = "Есть тут одно дело...";
 @@ insert-after:
-			Link.l33 = "Чи не знайдеться тут охочого до чесної дуелі на шпагах?";
-			Link.l33.go = "tavduel_stakes";
+			if (AQ_On("TavernDuel") == 1)
+			{
+				Link.l33 = "Чи не знайдеться тут охочого до чесної дуелі на шпагах?";
+				Link.l33.go = "tavduel_stakes";
+			}
 @@ find: case "quest lines":
 @@ insert-before:
 		case "tavduel_stakes":

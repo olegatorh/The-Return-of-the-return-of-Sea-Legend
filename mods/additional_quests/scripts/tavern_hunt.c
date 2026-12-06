@@ -32,7 +32,7 @@ string TavHunt_Trim(string s)
 
 int TavHunt_CfgInt(string key, int def)
 {
-	return sti(Mod_Config("tavern_hunt", key, "" + def));
+	return sti(Mod_Config("additional_quests", "TavernHunt." + key, "" + def));
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -176,14 +176,14 @@ string TavHunt_Token(string t)
 	ref pc = GetMainCharacter();
 	string sName = pc.TavHunt.name;
 	int left;
-	if (t == "nick") return Mod_Config("tavern_hunt", "nick" + pc.TavHunt.nick, "?");
+	if (t == "nick") return Mod_Config("additional_quests", "TavernHunt.nick" + pc.TavHunt.nick, "?");
 	if (t == "name") return pc.TavHunt.name;
 	if (t == "ship") return pc.TavHunt.ship;
 	if (t == "type") return pc.TavHunt.type;
 	if (t == "reward") return pc.TavHunt.reward;
 	if (t == "isle") return XI_ConvertString(pc.TavHunt.seen);
 	if (t == "next") return XI_ConvertString(pc.TavHunt.next);
-	if (t == "region") return Mod_Config("tavern_hunt", "region" + TavHunt_IsleRegion(TavHunt_IsleIndex(pc.TavHunt.seen)), "?");
+	if (t == "region") return Mod_Config("additional_quests", "TavernHunt.region" + TavHunt_IsleRegion(TavHunt_IsleIndex(pc.TavHunt.seen)), "?");
 	if (t == "days") return "" + TavHunt_CfgInt("Days", 14);
 	if (t == "left")
 	{
@@ -221,7 +221,7 @@ string TavHunt_Fmt(string tpl)
 // text of the key (tip, remind, claim, wait, noship, accept, decline, paid, ...) with the tokens of the current job filled in
 string TavHunt_Text(string key)
 {
-	return TavHunt_Fmt(Mod_Config("tavern_hunt", "t_" + key, "[" + key + "]"));
+	return TavHunt_Fmt(Mod_Config("additional_quests", "TavernHunt.t_" + key, "[" + key + "]"));
 }
 
 // the answer the player gets in the tavern keeper's menu: it changes with the state of the job
@@ -378,7 +378,7 @@ string TavHunt_Ask()
 
 	cls = GetCharacterShipClass(&Characters[slot]);
 	reward = (7 - cls) * 300 + sti(Characters[slot].rank) * 300 + makeint(GetCharacterSkillToOld(pc, SKILL_COMMERCE)) * 100 + rand(30) * 100;
-	reward = makeint(reward * stf(Mod_Config("tavern_hunt", "RewardFactor", "1.0")));
+	reward = makeint(reward * stf(Mod_Config("additional_quests", "TavernHunt.RewardFactor", "1.0")));
 
 	pc.TavHunt.state = "offer";
 	pc.TavHunt.rot = rot + 1;

@@ -17,7 +17,7 @@ void Courier_Init()
 // ------------------------------------------------------------------------------------------------ small helpers
 int Courier_Cfg(string key, int def)
 {
-	return sti(Mod_Config("courier", key, "" + def));
+	return sti(Mod_Config("additional_quests", "Courier." + key, "" + def));
 }
 
 string Courier_Test(string key)
@@ -414,6 +414,7 @@ void Courier_MakeLetter(ref rcpt, ref sender, string fromCity)
 string Courier_LinkGo(ref npchar)
 {
 	ref pc = GetMainCharacter();
+	if (AQ_On("Courier") == 0) return "";
 	if (Courier_Active() == 1)
 	{
 		if (pc.courier.rcpt == npchar.id) return "courier_deliver";

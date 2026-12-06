@@ -18,7 +18,7 @@ void ModMultiConvoy_Init()
 
 int MC_Num(string key, int def)
 {
-	return sti(Mod_Config("multi_convoy", key, "" + def));
+	return sti(Mod_Config("additional_quests", "MultiConvoy." + key, "" + def));
 }
 
 bool MC_IsActive()

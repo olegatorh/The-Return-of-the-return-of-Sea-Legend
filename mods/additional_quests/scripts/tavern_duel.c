@@ -13,7 +13,7 @@ void TavDuel_Init()
 
 int TavDuel_Cfg(string key, int def)
 {
-	return sti(Mod_Config("tavern_duel", key, "" + def));
+	return sti(Mod_Config("additional_quests", "TavernDuel." + key, "" + def));
 }
 
 string TavDuel_State()
@@ -203,6 +203,7 @@ void TavDuel_Node(string node, ref d, aref Link, ref NPChar)
 // the patron's own answer: shown for a drunk (the brawler type) who is able to fight, 1 = offer the duel
 int TavDuel_HabitueOffer(ref NPChar)
 {
+	if (AQ_On("TavernDuel") == 0) return 0;
 	if (!CheckAttribute(NPChar, "quest.last_theme")) return 0;
 	if (NPChar.quest.last_theme != "0") return 0;
 	if (TavDuel_Check(NPChar) != "ok") return 0;
@@ -212,6 +213,7 @@ int TavDuel_HabitueOffer(ref NPChar)
 // a drunk who was called "rabble" by the player may take offence and challenge him: the node the refusal of a drink leads to
 string TavDuel_RefuseDrinkNode(ref NPChar)
 {
+	if (AQ_On("TavernDuel") == 0) return "exit";
 	if (TavDuel_Check(NPChar) != "ok") return "exit";
 	if (rand(99) >= TavDuel_Cfg("ProvokePct", 40)) return "exit";
 	return "tavduel_h_insult";

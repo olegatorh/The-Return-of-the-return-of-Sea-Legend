@@ -9,13 +9,13 @@ namespace SeaDogs;
 public partial class SeaView
 {
     /// <summary>
-    /// Mod module "RescueOp" (mod rescue_op, scripts/rescue.c): the sea side of the rescue operation a tavern keeper gives. The state lives in the attributes Characters[0].rescueop.* (saved with the game):
+    /// Mod module "RescueOp" (quest RescueOp of the mod additional_quests, scripts/rescue_op.c): the sea side of the rescue operation a tavern keeper gives. The state lives in the attributes Characters[0].rescueop.* (saved with the game):
     /// while the job is "active" and the player's ship is in the sea of the wreck island (Characters[0].curIslandId), this module keeps (total - rescued) swimmers at the wreck point (rescueop.x / z) and
     /// shows the course to it every few seconds. A ship that sails up to a swimmer takes him aboard: the script RescueOp_Picked counts him (the rescued are NOT crew and NOT slaves, they are handed over in the port
     /// of the keeper and paid for). The script RescueOp_Check is called every few seconds (the date may have passed the deadline), when the job is over the swimmers drown.
     /// The messages about the deadline (time is over, days left) come from the script (rescue.c, texts in patches/messages.patch): this module only ticks while the sea is shown. It reuses the look of the swimmers of SeaSurvivors (same models and swim animation) but not its logic:
     /// sea_survivors may be switched off, and its random choices (crew / slave / hostage) must not touch these people.
-    /// Settings (mod.ini [config]): PickupLength (reach in ship lengths), HintSeconds (how often the course is shown).
+    /// Settings (mod.ini [config] of the mod "additional_quests"): RescueOp (1/0 switch of the quest: 0 = this module does nothing), RescueOp.PickupLength (reach in ship lengths), RescueOp.HintSeconds (how often the course is shown).
     /// </summary>
     sealed class RescueOpMod : SeaMod
     {
@@ -24,12 +24,14 @@ public partial class SeaView
         readonly List<Swimmer> swimmers = new();
         readonly Random rnd = new();
         float pickLen, hintSec, pickT, hintT, checkT, reconT;
-        bool announced;
+        bool announced, on = true;
         static readonly string[] Dirs = { "північ", "північний схід", "схід", "південний схід", "південь", "південний захід", "захід", "північний захід" };
 
         public override void Start()
         {
-            pickLen = C("PickupLength", 0.8f); hintSec = C("HintSeconds", 25f);
+            on = B("RescueOp", true);
+            if (!on) { Log("rescue operation off (RescueOp = 0)"); return; }
+            pickLen = C("RescueOp.PickupLength", 0.8f); hintSec = C("RescueOp.HintSeconds", 25f);
             Log($"rescue operation: swimmers are taken aboard within {pickLen:0.00} ship lengths, the course to the wreck is shown every {hintSec:0} s");
         }
 
@@ -40,6 +42,7 @@ public partial class SeaView
 
         public override void Tick(float dt)
         {
+            if (!on) return;
             dt = Math.Min(dt, 0.1f);
             var chr = Sea.PlayerChar;
             string state = Str(chr, "rescueop.state");

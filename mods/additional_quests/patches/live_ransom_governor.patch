@@ -5,16 +5,19 @@
     				link.l1.go = "BlackPearlDone";
     			}
 @@ insert-after:
-				// mod live_ransom: an order for a live captain
-				if (LiveRansom_Active() == 1 && sti(pchar.GenQuest.LiveRansom.giverIdx) == sti(NPChar.index))
+				// mod additional_quests, quest LiveRansom: an order for a live captain (the switch LiveRansom = 0 hides the answer)
+				if (AQ_On("LiveRansom") == 1)
 				{
-					link.l20 = "Про ваше замовлення на живого капітана.";
+					if (LiveRansom_Active() == 1 && sti(pchar.GenQuest.LiveRansom.giverIdx) == sti(NPChar.index))
+					{
+						link.l20 = "Про ваше замовлення на живого капітана.";
+					}
+					else
+					{
+						link.l20 = "Чи нема замовлення на живого капітана?";
+					}
+					link.l20.go = "LiveRansom_start";
 				}
-				else
-				{
-					link.l20 = "Чи нема замовлення на живого капітана?";
-				}
-				link.l20.go = "LiveRansom_start";
 @@ note: 2. the nodes (before the original "exit_work")
 @@ find: case "exit_work":
 @@ insert-before:

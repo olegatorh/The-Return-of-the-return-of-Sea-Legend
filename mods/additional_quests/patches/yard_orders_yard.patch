@@ -2,8 +2,11 @@
 @@ file: DIALOGS/Common_shipyard.c
 @@ find: Link.l4.go = "ShipStock";
 @@ insert-after:
-			Link.l4a = "Є замовлення для мене?";
-			Link.l4a.go = "yo_start";
+			if (AQ_On("YardOrders") == 1)
+			{
+				Link.l4a = "Є замовлення для мене?";
+				Link.l4a.go = "yo_start";
+			}
 @@ find: case "ShipStock":
 @@ insert-before:
 		case "yo_start":

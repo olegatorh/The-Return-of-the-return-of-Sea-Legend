@@ -19,12 +19,12 @@ void ModYardOrders_Init()
 // ---------------------------------------------------------------- small helpers
 int YardOrd_CfgI(string key, int def)
 {
-	return sti(Mod_Config("yard_orders", key, "" + def));
+	return sti(Mod_Config("additional_quests", "YardOrders." + key, "" + def));
 }
 
 float YardOrd_CfgF(string key, float def)
 {
-	return stf(Mod_Config("yard_orders", key, "" + def));
+	return stf(Mod_Config("additional_quests", "YardOrders." + key, "" + def));
 }
 
 // absolute day number (the calendar of the game has no leap years): differences between two dates are exact
@@ -491,7 +491,7 @@ void YardOrd_NodeStart(ref NPChar, aref Link, ref d)
 	}
 	if (state != "offered")
 	{
-		YardOrd_MakeOrder(NPChar, Mod_Config("yard_orders", "ForceShip", ""), YardOrd_CfgI("ForceNation", -1));
+		YardOrd_MakeOrder(NPChar, Mod_Config("additional_quests", "YardOrders.ForceShip", ""), YardOrd_CfgI("ForceNation", -1));
 	}
 	int nat = sti(NPChar.yo.nation);
 	float bsum = makefloat(YardOrd_KindPrice(NPChar, NPChar.yo.ship, nat)) * YardOrd_CfgF("Pay", 0.7);
