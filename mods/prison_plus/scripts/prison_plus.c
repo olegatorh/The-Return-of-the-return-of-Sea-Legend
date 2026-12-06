@@ -222,7 +222,8 @@ void PP_DayPass()
 	PP_LetterDay(day);
 	if (day >= sti(pc.PP.term) && !CheckAttribute(pc, "PP.node"))
 	{
-		pc.PP.node = "PP_Court";
+		PP_CourtMove();
+		return;
 	}
 	DoQuestCheckDelay("Prison_Cell_StartTalk", 8.0);
 }
@@ -731,10 +732,77 @@ void PP_LetterReply(string kind)
 }
 
 // ------------------------------------------------------------------------------------------------ court
+// The court sits in the fort yard where the original executions take place (Any_fort_2): the governor of the city, the soldiers and the chaplain stand there.
+string PP_Governor()
+{
+	ref pc = GetMainCharacter();
+	ref cmd = &Characters[sti(pc.PP.cmd)];
+	if (!CheckAttribute(cmd, "city")) return "";
+	if (GetCharacterIndex("Gover_" + cmd.city) < 0) return "";
+	return "Gover_" + cmd.city;
+}
+
+void PP_CourtMove()
+{
+	ref pc = GetMainCharacter();
+	ref gov;
+	string g = PP_Governor();
+	int nat = sti(pc.PP.nation);
+	pc.PP.node = "PP_Court";
+	pc.PP.yard = 1;
+	SetShipsSoldier(characterFromID("saylor_01"), nat);
+	SetShipsSoldier(characterFromID("saylor_02"), nat);
+	SetShipsSoldier(characterFromID("saylor_03"), nat);
+	SetMonkModel(characterFromID("Death_Execution_father"));
+	ChangeCharacterAddressGroup(characterFromID("saylor_01"), "Any_fort_2", "rld", "loc1");
+	ChangeCharacterAddressGroup(characterFromID("saylor_02"), "Any_fort_2", "rld", "loc2");
+	ChangeCharacterAddressGroup(characterFromID("saylor_03"), "Any_fort_2", "rld", "loc3");
+	ChangeCharacterAddressGroup(characterFromID("Death_Execution_father"), "Any_fort_2", "rld", "loc4");
+	LAi_SetActorType(characterFromID("saylor_01"));
+	LAi_SetActorType(characterFromID("saylor_02"));
+	LAi_SetActorType(characterFromID("saylor_03"));
+	LAi_SetActorType(characterFromID("Death_Execution_father"));
+	if (g != "")
+	{
+		gov = characterFromID(g);
+		// where the governor stands now: he goes back there when the court is over
+		pc.PP.gov.id = g;
+		pc.PP.gov.loc = gov.location;
+		pc.PP.gov.group = gov.location.group;
+		pc.PP.gov.locator = gov.location.locator;
+		ChangeCharacterAddressGroup(gov, "Any_fort_2", "rld", "loc5");
+		LAi_SetActorType(gov);
+	}
+	Mod_Log("court: moved to the fort yard, governor '" + g + "'");
+	DoQuestReloadToLocation("Any_fort_2", "rld", "loc0", "Prison_Cell_WaitTalk");
+}
+
+// the governor and the soldiers leave the yard; the hero (if he is alive) goes on
+void PP_CourtEnd()
+{
+	ref pc = GetMainCharacter();
+	ref gov;
+	if (!CheckAttribute(pc, "PP.yard")) return;
+	DeleteAttribute(pc, "PP.yard");
+	if (CheckAttribute(pc, "PP.gov.id"))
+	{
+		gov = characterFromID(pc.PP.gov.id);
+		LAi_SetStayType(gov);
+		ChangeCharacterAddressGroup(gov, pc.PP.gov.loc, pc.PP.gov.group, pc.PP.gov.locator);
+		DeleteAttribute(pc, "PP.gov");
+	}
+	characterFromID("saylor_01").location = "none";
+	characterFromID("saylor_02").location = "none";
+	characterFromID("saylor_03").location = "none";
+}
+
 string PP_CourtText(int nat, int guilt)
 {
 	string s = NationShortName(nat);
-	string t = "Мене привели в залу суду. Прокурор читає: потоплено кораблів нації - " + PP_Stat(s + "_KillShip") + ", взято на абордаж - " + PP_Stat(s + "_AbordShip") + ", знищено фортів - " + PP_Stat(s + "_KillFort") + ", захоплено міст - " + PP_Stat(s + "_TakeTown") + ", пограбовано міст - " + PP_Stat(s + "_GrabbingTown") + ". Убитих мирних - " + (PP_Stat("Citizen_s") + PP_Stat("Citizen_g")) + ", солдатів - " + (PP_Stat("Solder_s") + PP_Stat("Solder_g")) + ". ";
+	string g = PP_Governor();
+	string t = "Мене вивели на плац форту, де виконують вироки. ";
+	if (g != "") t = t + "Губернатор міста слухає зі свого місця. ";
+	t = t + "Прокурор читає: потоплено кораблів нації - " + PP_Stat(s + "_KillShip") + ", взято на абордаж - " + PP_Stat(s + "_AbordShip") + ", знищено фортів - " + PP_Stat(s + "_KillFort") + ", захоплено міст - " + PP_Stat(s + "_TakeTown") + ", пограбовано міст - " + PP_Stat(s + "_GrabbingTown") + ". Убитих мирних - " + (PP_Stat("Citizen_s") + PP_Stat("Citizen_g")) + ", солдатів - " + (PP_Stat("Solder_s") + PP_Stat("Solder_g")) + ". ";
 	return t;
 }
 
@@ -788,7 +856,8 @@ void PP_CourtDelay()
 	pc.PP.letter.kind = "sell";
 	pc.PP.letter.due = sti(pc.GenQuest.PrisonDay) + d;
 	PP_Msg("Суд дав відстрочку на " + (d + 1) + " діб. Лист команді відправлено: нехай продадуть усе з трюму.");
-	DoQuestCheckDelay("Prison_Cell_StartTalk", 3.0);
+	PP_CourtEnd();
+	DoQuestReloadToLocation(Characters[sti(pc.PP.cmd)].location, "goto", "goto1", "Prison_Cell_WaitTalk");
 }
 
 void PP_CourtPay()
@@ -802,8 +871,30 @@ void PP_Exec()
 {
 	ref pc = GetMainCharacter();
 	ref cmd = &Characters[sti(pc.PP.cmd)];
+	ref sld;
+	int i;
 	pc.GenQuest.Death_Execution_location = cmd.from_sea;
-	DeathExecutionStart(pc, sti(cmd.nation));
+	if (!CheckAttribute(pc, "PP.yard") || loadedLocation.id != "Any_fort_2")
+	{
+		DeathExecutionStart(pc, sti(cmd.nation));
+		return;
+	}
+	// already in the yard: the same as DeathExecutionStart does after the reload
+	for (i = 1; i <= 3; i++)
+	{
+		sld = characterFromID("saylor_0" + i);
+		sld.skill.Pistol = SKILL_MAX;
+		GiveItem2Character(sld, "pistol8");
+		EquipCharacterByItem(sld, "pistol8");
+		TakeNItems(sld, "bullet", 10);
+	}
+	LAi_SetCurHPMax(pc);
+	RemoveCharacterEquip(pc, BLADE_ITEM_TYPE);
+	LAi_SetActorType(pc);
+	LAi_ActorAnimation(pc, "Ground_sitting", "", -1);
+	LAi_LockFightMode(pc, true);
+	pc.quest.FreeRandomOfficerIdx = pc.index;
+	DoQuestCheckDelay("Death_Execution", 1.0);
 }
 
 // the original RestoreTempRemoveParam makes the target aref before it deletes the attribute (the port keeps a dead reference): the same, in the safe order
@@ -832,9 +923,14 @@ void PP_Release(string how)
 	string s = NationShortName(nat);
 	string gone = "";
 	aref arr;
-	int i, n;
-	if (CheckAttribute(loadedLocation, "reload.l1.go")) loc = loadedLocation.reload.l1.go;
-	if (CheckAttribute(loadedLocation, "reload.l1.emerge")) emerge = loadedLocation.reload.l1.emerge;
+	int i, n, ci;
+	ci = FindLocation(Characters[sti(pc.PP.cmd)].location);
+	if (ci >= 0)
+	{
+		if (CheckAttribute(&Locations[ci], "reload.l1.go")) loc = Locations[ci].reload.l1.go;
+		if (CheckAttribute(&Locations[ci], "reload.l1.emerge")) emerge = Locations[ci].reload.l1.emerge;
+	}
+	PP_CourtEnd();
 	// the ship, the things, the passengers
 	if (sti(pc.PP.shipLost) == 0) PP_Restore("Ship");
 	PP_Restore("items");

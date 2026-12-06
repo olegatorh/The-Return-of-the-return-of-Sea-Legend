@@ -36,7 +36,7 @@ $fail += Run-Case 'off' '--answer=1@5800;--dump=Characters[0].money@7300;--shot-
 # the commandant steals the money
 $fail += Run-Case 'theft' '--answer=1@5800;--dump=Characters[0].money@7300;--shot-frame=7400' 'prison_plus.TheftBase=100;prison_plus.TheftMax=100;prison_plus.TheftFromDay=1' @('[mod] theft on day 1', 'money = "0"')
 # the court: the ransom is paid, the ship comes back
-$fail += Run-Case 'court' '--set=Characters[0].PP.term=1@5700;--answer=1@5800;--answer=1@7400;--dump=Characters[0].ship.type@9500;--shot-frame=9600' '' @('[mod] release: ransom, ship lost 0', "node 'PP_CourtPay'") @('Type = "1000"')
+$fail += Run-Case 'court' '--set=Characters[0].PP.term=1@5700;--answer=1@5800;--answer=1@7400;--dump=Characters[0].ship.type@9500;--shot-frame=9600' '' @('[mod] court: moved to the fort yard', '[mod] release: ransom, ship lost 0', "node 'PP_CourtPay'") @('Type = "1000"')
 # the letter to the crew: the cargo is sold, the money comes
 $fail += Run-Case 'letter_sell' '--set=Characters[0].PP.morale0=90@5700;--set=Characters[0].PP.letter.kind=sell@5701;--set=Characters[0].PP.letter.due=1@5702;--answer=1@5800;--dump=Characters[0].money@7300;--shot-frame=7400' 'prison_plus.TheftBase=0;prison_plus.TheftStep=0' @('[mod] arrest:', 'letter reply: sell')
 # the chaplain: the visit changes the term (or ends with the execution), no error
@@ -47,6 +47,9 @@ $fail += Run-Case 'escape' '--set=Characters[0].PP.bars=2@5700;--set=Characters[
 $fail += Run-Case 'revenge' '--set=Characters[0].PP.bars=2@5700;--set=Characters[0].PP.file=1@5701;--answer=2@5800;--answer=1@7400;--killgroup=PP_GUARD@7500;--call=DoReloadCharacterToLocation(Redmond_shore_02,reload,reload1)@8600;--call=PP_RevengeDone()@9500;--shot-frame=9800' '' @('[mod] revenge: thief', '[mod] revenge done')
 # the mutiny of the crew
 $fail += Run-Case 'mutiny' '--call=PP_Mutiny()@5800;--dump=Characters[0].PP.shipLost@5900;--shot-frame=6000' '' @('[mod] mutiny: ship stolen', 'shipLost = "1"')
+# the court in the yard: refusing the ransom = the original execution scene; a delay takes the hero back to the cell
+$fail += Run-Case 'court_exec' '--set=Characters[0].PP.term=1@5700;--answer=1@5800;--answer=2@7400;--shot-frame=9000' '' @('[mod] court: moved to the fort yard', "node 'PP_Exec'")
+$fail += Run-Case 'court_delay' '--set=Characters[0].PP.term=1@5700;--set=Characters[0].money=0@5701;--set=Characters[0].PP.morale0=90@5702;--answer=1@5800;--answer=1@7400;--dump=Characters[0].PP.term@9000;--shot-frame=9100' 'prison_plus.TheftBase=0;prison_plus.TheftStep=0' @('[mod] court: moved to the fort yard', "node 'PP_CourtDelay'")
 # the wages screen: not shown in the cell; after the mutiny the arrears are cleared
 $fail += Run-Case 'salary' '--set=Characters[0].CrewPayment=500@5700;--call=PP_Mutiny()@5800;--call=LaunchSalayScreen()@5900;--dump=Characters[0].CrewPayment@6000;--shot-frame=6100' '' @('[mod] salary screen skipped in jail') @('interfaces\salary.ini', 'CrewPayment = "500"')
 
