@@ -251,6 +251,7 @@ public partial class SeaView
         float v0 = Math.Max(10f, F(sh, "Cannons.SpeedV0", 50f));
         var p = BallStart(s, local);
         (v0, dir, elev) = CannonFire(s.Chr, p, v0, dir, elev);
+        ModCannonShot(s, p, dir, elev);
         var v = new Vector3(MathF.Sin(dir) * MathF.Cos(elev), MathF.Sin(elev), MathF.Cos(dir) * MathF.Cos(elev)) * v0;
         // the ball sprite of AIBalls is AIBalls.Balls.<type>.Size (0.2 m, bombs 0.3) x SizeMultiply; drawn as a dark sphere of that radius
         ballMesh ??= new SphereMesh { Radius = 0.25f, Height = 0.5f, RadialSegments = 8, Rings = 4 };

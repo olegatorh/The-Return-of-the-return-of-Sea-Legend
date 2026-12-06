@@ -17,14 +17,15 @@ public partial class SeaView
     /// it keeps the contact until the distance is DarkKeep times larger, and for ShotSeconds after the ship's salvo it sees the flashes up to ShotRange; a ship that does not notice its enemy
     /// stops attacking and firing) and WORSE AIM (the shot dispersion of the dark ship is multiplied by DarkSpread: the gunners cannot see the target). By day, or with the lights on, nothing changes.
     /// Settings (mod.ini [config]): Lanterns (1/0), Pools (max ships with deck pools), PoolGain, PoolRadius, GlowSize, DarkRange, DarkKeep, ShotRange, ShotSeconds, DarkSpread, NightLevel,
-    /// Boarding (1/0: torches on the decks of the boarding locations, BoardingLights.cs).
+    /// Boarding (1/0: torches on the decks of the boarding locations, BoardingLights.cs), Muzzle (1/0: the flash of every cannon shot), MuzzleSize, MuzzleSeconds, MuzzlePools (flashes that light the scene at once).
     /// </summary>
     sealed class ShipLightsMod : SeaMod
     {
         sealed class Lamp { public Node3D Node = null!; public MeshInstance3D Glow = null!; public ShaderMaterial GlowMat = null!; public float Phase; public bool Pool; public MeshInstance3D? PoolNode; public ShaderMaterial? PoolMat; public float PoolK; }
         sealed class Set { public Node3D Root = null!; public readonly List<Lamp> Lamps = new(); public float K; }
 
-        bool lanterns = true;
+        bool lanterns = true, muzzle = true;
+        float muzzleSize, muzzleSeconds; int muzzlePools;
         int poolShips;
         float poolGain, poolRadius, glowSize, darkRange, darkKeep, shotRange, shotSeconds, darkSpread, nightLevel;
         float level;                                              // the smoothed lamp level of the sea (0 day .. 1 night)
@@ -42,11 +43,12 @@ public partial class SeaView
         public override void Start()
         {
             lanterns = B("Lanterns", true);
+            muzzle = B("Muzzle", true); muzzleSize = C("MuzzleSize", 1f); muzzleSeconds = Math.Max(0.05f, C("MuzzleSeconds", 0.22f)); muzzlePools = (int)C("MuzzlePools", 5f);
             poolShips = (int)C("Pools", 3f); poolGain = C("PoolGain", 1.0f); poolRadius = C("PoolRadius", 9f); glowSize = C("GlowSize", 1f);
             darkRange = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_DARKRANGE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var dr) ? dr : C("DarkRange", 420f); darkKeep = Math.Max(1f, C("DarkKeep", 1.6f)); shotRange = C("ShotRange", 900f); shotSeconds = C("ShotSeconds", 25f);
             darkSpread = Math.Max(1f, C("DarkSpread", 1.35f)); nightLevel = Math.Clamp(C("NightLevel", 0.35f), 0.05f, 1f);
             BoardingLights.Configure(B("Boarding", true), C("BoardingGain", 1f), (int)C("BoardingTorches", 7f));
-            Log($"ship lights: lanterns {(lanterns ? "on" : "off")}, deck pools on {poolShips} ships; lights out: seen within {darkRange:0} m (keeps {darkKeep:0.0}x, {shotRange:0} m for {shotSeconds:0} s after a salvo), dispersion x{darkSpread:0.00}; boarding torches {(BoardingLights.Enabled ? "on" : "off")}");
+            Log($"ship lights: lanterns {(lanterns ? "on" : "off")}, deck pools on {poolShips} ships; lights out: seen within {darkRange:0} m (keeps {darkKeep:0.0}x, {shotRange:0} m for {shotSeconds:0} s after a salvo), dispersion x{darkSpread:0.00}; boarding torches {(BoardingLights.Enabled ? "on" : "off")}; muzzle flashes {(muzzle ? "on" : "off")}");
         }
 
         /// <summary>The ship has its lights put out (the ability).</summary>
@@ -66,6 +68,7 @@ public partial class SeaView
             // the ability lapses at day: the lights of the next night are on again
             if (tgt <= 0.02f && dark.Count > 0) { dark.Clear(); noticed.Clear(); Log("day: the lights of the ships are on again"); }
             if (forceDark && Night && Sea.ships.FirstOrDefault(x => x.IsPlayer) is { } pl && !dark.Contains(pl)) { forceDark = false; SetDark(pl, true); }       // test hook SEADOGS_LIGHTSOUT=1
+            TickFlashes(dt);
             if (!lanterns) return;
             var cam = Sea.Cam;
             var ranked = Sea.ships.Where(s => !s.Dying && GodotObject.IsInstanceValid(s.Node) && s.Node.Visible).OrderBy(s => cam.GlobalPosition.DistanceSquaredTo(s.Node.GlobalPosition)).ToList();
@@ -170,6 +173,80 @@ public partial class SeaView
             }
             set.Lamps.Add(lamp);
         }
+
+        // ----- the fire of the cannons: a flash at the muzzle for a fraction of a second (the original has only the smoke "cancloud") -----
+        sealed class Flash { public Node3D Root = null!; public ShaderMaterial Core = null!, Tongue = null!; public ShaderMaterial? PoolMat; public MeshInstance3D? Pool; public float Age; public float Bias; }
+        readonly List<Flash> flashes = new();
+        static Shader? flashShader;
+        float lastFlashLog = -10f; int flashCount;
+
+        public override void CannonShot(ShipRt s, Vector3 muzzleP, float dir, float elev)
+        {
+            if (!muzzle || !Sea.Active) return;
+            if (flashes.Count > 60) return;                                                // a huge broadside: the rest stays smoke only
+            flashShader ??= new Shader { Code = FlashCode };
+            var dirG = new Vector3(MathF.Sin(dir) * MathF.Cos(elev), MathF.Sin(elev), -MathF.Cos(dir) * MathF.Cos(elev));
+            var pos = new Vector3(muzzleP.X, muzzleP.Y, -muzzleP.Z) + dirG * 0.7f;
+            var f = new Flash { Root = new Node3D { Name = "MuzzleFlash", Position = pos }, Bias = Random.Shared.NextSingle() };
+            Sea.AddChild(f.Root);
+            f.Core = MakeFlash(new Color(1f, 0.93f, 0.7f), 2.4f * muzzleSize, Vector3.Zero, f.Root);
+            f.Tongue = MakeFlash(new Color(1f, 0.5f, 0.12f), 3.2f * muzzleSize, dirG * 1.6f, f.Root);
+            float night = Math.Clamp(level, 0f, 1f);
+            if (night > 0.05f && flashes.Count(x => x.Pool != null) < muzzlePools && (Sea.Cam.GlobalPosition - pos).LengthSquared() < 600f * 600f)
+            {
+                var (node, mat) = IndoorLights.MakePool(f.Root, "MuzzlePool", new Color(1f, 0.72f, 0.38f), new Vector3(0.2f, 0.5f, 0.06f), 22f, 0.05f);
+                node.Visible = true; f.Pool = node; f.PoolMat = mat;
+            }
+            flashes.Add(f);
+            flashCount++;
+            if (Now - lastFlashLog > 3f) Log($"muzzle flash at {s.Chr.Get("id")?.Value} (night {night:0.00}, {flashes.Count(x => x.Pool != null)} light pools)");
+            lastFlashLog = Now;
+        }
+
+        static ShaderMaterial MakeFlash(Color col, float size, Vector3 offset, Node3D parent)
+        {
+            var m = new ShaderMaterial { Shader = flashShader, RenderPriority = 13 };
+            m.SetShaderParameter("col", new Vector3(col.R, col.G, col.B)); m.SetShaderParameter("size", size); m.SetShaderParameter("age", 0f);
+            parent.AddChild(new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One }, MaterialOverride = m, Position = offset, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, ExtraCullMargin = 30f });
+            return m;
+        }
+
+        void TickFlashes(float dt)
+        {
+            for (int i = flashes.Count - 1; i >= 0; i--)
+            {
+                var f = flashes[i];
+                f.Age += dt;
+                float a = f.Age / muzzleSeconds;
+                if (a >= 1f || !GodotObject.IsInstanceValid(f.Root)) { if (GodotObject.IsInstanceValid(f.Root)) f.Root.QueueFree(); flashes.RemoveAt(i); continue; }
+                f.Core.SetShaderParameter("age", a); f.Tongue.SetShaderParameter("age", a);
+                if (f.PoolMat != null && f.Pool != null)
+                {
+                    f.PoolMat.SetShaderParameter("gain", (1f - a) * (1f - a) * 3.6f * Math.Clamp(level * 1.4f, 0f, 1f));
+                    f.PoolMat.SetShaderParameter("lpos", f.Pool.GlobalPosition);
+                    IndoorLights.SetTint(f.PoolMat, true);
+                }
+            }
+        }
+
+        const string FlashCode = @"
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, fog_disabled, cull_disabled;
+uniform vec3 col = vec3(1.0, 0.7, 0.3);
+uniform float size = 2.0;
+uniform float age = 0.0;
+void vertex() {
+    MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+    VERTEX *= size * (0.55 + 1.1 * age);
+}
+void fragment() {
+    float r = length(UV * 2.0 - 1.0);
+    float fade = (1.0 - age) * (1.0 - age);
+    float halo = pow(max(1.0 - r, 0.0), 1.7);
+    float core = smoothstep(0.55, 0.0, r);
+    ALBEDO = col * (halo * 0.8 + core * 1.6) * fade;
+    ALPHA = 1.0;
+}";
 
         // ----- the ability and its effects -----
         public override void Abilities(ShipRt s, List<ModAbility> list)

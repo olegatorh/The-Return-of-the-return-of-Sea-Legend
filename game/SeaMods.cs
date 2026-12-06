@@ -32,6 +32,8 @@ public partial class SeaView
         public virtual bool Unseen(ShipRt viewer, ShipRt target) => false;
         /// <summary>Multiplier of the shot dispersion (the gunner's spread radius) of a ship's salvo.</summary>
         public virtual float Spread(ShipRt s) => 1f;
+        /// <summary>One cannon of the ship <paramref name="s"/> shot: the muzzle position (engine axes, metres) and the final direction / elevation of the ball.</summary>
+        public virtual void CannonShot(ShipRt s, Vector3 muzzle, float dir, float elev) { }
         /// <summary>A ship fired a salvo (it gives its position away).</summary>
         public virtual void Fired(ShipRt s) { }
         /// <summary>Extra items of the "Abilities" menu of the ship <paramref name="s"/> (the command menu of the sea HUD).</summary>
@@ -83,6 +85,7 @@ public partial class SeaView
     void ModShipBuilt(ShipRt s) { foreach (var m in seaMods) m.ShipBuilt(s); }
     bool ModUnseen(ShipRt viewer, ShipRt target) { foreach (var m in seaMods) if (m.Unseen(viewer, target)) return true; return false; }
     float ModSpread(ShipRt s) { float k = 1f; foreach (var m in seaMods) k *= m.Spread(s); return k; }
+    void ModCannonShot(ShipRt s, Vector3 p, float dir, float elev) { foreach (var m in seaMods) m.CannonShot(s, p, dir, elev); }
     void ModFired(ShipRt s) { foreach (var m in seaMods) m.Fired(s); }
     void ModAbilities(ShipRt s, List<ModAbility> list) { foreach (var m in seaMods) m.Abilities(s, list); }
     bool ModUseAbility(string id, ShipRt s) { foreach (var m in seaMods) if (m.UseAbility(id, s)) return true; return false; }
