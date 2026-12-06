@@ -1237,9 +1237,9 @@ if ($Sea) {
 # weather on LAND (the port): the day cycle runs there too, the baked light is re-tinted by the record's light (numeric check in the log: grade-check night-dark = tint < 0.6 at night)
 if ($Sea) {
     if (Test-Path "$root\saves\quicksave.sdsave") {
-        $env:SEADOGS_CLOCKSTEP = '0.1'
+        $env:SEADOGS_CLOCKSTEP = '0.1'; $env:SEADOGS_NOLIGHTSET = '1'   # same (day) models all night: the numeric check is about the tint of one baked light
         $fail += Invoke-Godot 'weatherland' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(22,50)@320', '--shot-frame=1500') 300 @('[weather] begin', 'hour=22 ', 'hour=23 ', 'grade-check night-dark')
-        Remove-Item Env:SEADOGS_CLOCKSTEP
+        Remove-Item Env:SEADOGS_CLOCKSTEP, Env:SEADOGS_NOLIGHTSET
         # drifting procedural clouds (SkyClouds.cs, Forward+): the port at noon looking up; checks only that the scene runs (a shader error is not caught: look at the screenshot)
         $env:SEADOGS_LANDCAM = '0,3,10,0,12,-4'
         $fail += Invoke-Godot 'skyclouds' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(12,0)@300', '--call=DoReloadCharacterToLocation(QC_port,reload,reload1)@400', '--shot-frame=2000') 300 @('[weather] begin')
@@ -1558,7 +1558,7 @@ if ($Sea) {
             # 6. expired: 9 days with a 2 day deadline (+4 grace): the letter is taken away, rep -1
             $fail += Invoke-Godot 'mods_courier_expired' ($cf + $toPort + @('--set=Characters[0].courierTest.days=2@256') + $take + @('--call=AddDataToCurrent(0,0,9)@1130', '--dump=Characters[0].Items@1300', '--shot-frame=1400')) 200 @('[mod] courier: job over: failed expired') @('[errors]', 'courier_letter')
             # 7. a TRUE merchant tip: the ship of the tip appears among the fantoms of that nation with the named cargo
-            $fail += Invoke-Godot 'mods_courier_merchant' ($cf + @('--set=Characters[0].courierTest.kind=merchant@256', '--set=Characters[0].courierTest.tip=true@256') + $take + @('--call=Courier_TestFantom(1)@1200', '--shot-frame=1300')) 200 @('[mod] courier: tip merchant true=1', '[mod] courier: the merchant of the tip is at sea:') @('[errors]')
+            $fail += Invoke-Godot 'mods_courier_merchant' ($cf + @('--set=Characters[0].courierTest.kind=merchant@256', '--set=Characters[0].courierTest.tip=true@256') + $take + @('--call=Courier_TestFantom(-1)@1200', '--shot-frame=1300')) 200 @('[mod] courier: tip merchant true=1', '[mod] courier: the merchant of the tip is at sea:') @('[errors]')
             # 8. save / load in the middle of a job (private slot): the job, the letter and the item slot come back
             $fail += Invoke-Godot 'mods_courier_save' ($cf + @('--set=Characters[0].courierTest.city=Santiago@256', '--set=Characters[0].courierTest.type=gov@256') + $take + @('--call=Courier_Open()@1120', '--call=Courier_TestSave()@1200', '--call=AddDataToCurrent(0,0,40)@1400', '--call=Courier_TestLoad()@1600', '--dump=Characters[0].courier.opened@2600', '--dump=Characters[0].Items@2600', '--dump=Items[173].id@2600', '--shot-frame=2700')) 300 @('[mod] courier: test saved', '[mod] courier: job over: failed expired', 'opened = "1"', 'courier_letter = "1"', 'id = "courier_letter"') @('[errors]')
             Remove-Item "$root\saves\courier_tmp.*" -ErrorAction SilentlyContinue

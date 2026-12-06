@@ -9,7 +9,7 @@ No game files. You need your own copy of the game (base v1.03 + the addon): this
 
 ## Getting started
 1. Read `CLAUDE.md` (entry point), `docs/ARCHITECTURE.md`, `docs/STATUS.md` (what is done and how accurate it is), `docs/ROADMAP.md` (what to do).
-2. Build the merged script tree once: `tools/unpack_stormex2.py`, `tools/merge_addon.py` (see README.md). Install Godot 4.7 mono into `godot/` (git-ignored).
+2. Build the merged script tree once: `tools/unpack_stormex2.py`, `tools/merge_addon.py` (see docs/DEV_LOG.md). Install Godot 4.7 mono into `godot/` (git-ignored).
 3. Run: `powershell -ExecutionPolicy Bypass -File run_game.ps1`, tests: `powershell -ExecutionPolicy Bypass -File run_tests.ps1 [-Smoke] [-Intro] [-Sea]`.
 
 ## Rules

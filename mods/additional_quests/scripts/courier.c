@@ -790,6 +790,7 @@ void Courier_TestFantom(int nat)
 {
 	ref pc = GetMainCharacter();
 	ref f = Fantom_GetNextFantom();
+	if (nat < 0 && CheckAttribute(pc, "courierTip.nation")) nat = sti(pc.courierTip.nation);   // -1: the nation of the tip (it is picked at random)
 	f.nation = nat;
 	f.Ship.Type = pc.Ship.Type;
 	SetBaseShipData(f);

@@ -663,8 +663,10 @@ public partial class Main : Node
     // night: the loader then builds the models.day / models.night set, the lights and the weather light path of the new hour. The port's clock runs on its own (see
     // clockAcc), the script's check is never reached, so the same happens here, with the same guard as the script (QuickSaveGameEnabled: no fight, no dialog).
     Entity? lightLoc; int lightHour = -1;
+    static readonly bool noLightSet = System.Environment.GetEnvironmentVariable("SEADOGS_NOLIGHTSET") != null;   // tests of the day/night tint need the same models all night
     void SwitchLightSet(CharacterView? player)
     {
+        if (noLightSet) return;
         var cur = locations.Keys.FirstOrDefault();
         int hour = Conv.ToInt(host.It.CallTop("GetHour"));
         if (cur != lightLoc || lightHour < 0) { lightLoc = cur; lightHour = hour; return; }

@@ -143,7 +143,7 @@ An open interface screen or map window freezes the map (the original freezes the
 ## 8. Formats (all little endian; readers in StormScript/Formats and tools/*.py)
 `.tx` 24-byte header + DXT/uncompressed mips; `.gm` "RDF 1.05" geometry (materials, labels = locators, objects, vertex types 0/1/4); `.an` skeleton animation
 (frames, joints, fps, parents, joint offsets, root positions, quaternions; **meshes are modelled in the pose of frame 0**); `.ani` action table (text);
-`.ptc` walk patch; `.col` baked per-vertex colours (BGRA, ×2 gain); `.ini` Storm ini. Details in README.md.
+`.ptc` walk patch; `.col` baked per-vertex colours (BGRA, ×2 gain); `.ini` Storm ini. Details in docs/DEV_LOG.md.
 
 ## 9. Where to look for what
 | Question | Look at |
@@ -151,5 +151,5 @@ An open interface screen or map window freezes the map (the original freezes the
 | How is message X handled? | `grep -rn "case 4501" game/` and `docs/engine_surface.txt` |
 | What does the script expect from class Y? | grep `SendMessage(&Y` in `addon/merged/PROGRAM`, read the `*.h` message defines |
 | Which engine functions are missing? | run any test, read `[unresolved]`; `docs/engine_api.txt` |
-| Translation coverage / workflow | `README.md` ("Language"), `tools/coverage.py`, `tools/mt/texts.py` |
-| Open problems | `CLAUDE.md` (Status), `README.md` ("Seen but not done") |
+| Translation coverage / workflow | `docs/DEV_LOG.md` ("Language"), `tools/coverage.py`, `tools/mt/texts.py` |
+| Open problems | `CLAUDE.md` (Status), `docs/DEV_LOG.md` ("Seen but not done") |
