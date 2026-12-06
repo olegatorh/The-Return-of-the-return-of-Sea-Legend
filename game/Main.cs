@@ -648,6 +648,32 @@ public partial class Main : Node
     }
 
 
+    // ------------------------------------------------------------------ light set of a location by the hour
+    // The original (LocationTimeUpdateFunc in locations_loader.c) re-enters the location at the nearest free "goto" locator when the game hour crosses 6, 10, 18 or
+    // night: the loader then builds the models.day / models.night set, the lights and the weather light path of the new hour. The port's clock runs on its own (see
+    // clockAcc), the script's check is never reached, so the same happens here, with the same guard as the script (QuickSaveGameEnabled: no fight, no dialog).
+    Entity? lightLoc; int lightHour = -1;
+    void SwitchLightSet(CharacterView? player)
+    {
+        var cur = locations.Keys.FirstOrDefault();
+        int hour = Conv.ToInt(host.It.CallTop("GetHour"));
+        if (cur != lightLoc || lightHour < 0) { lightLoc = cur; lightHour = hour; return; }
+        if (hour == lightHour) return;
+        int h = lightHour; lightHour = hour;
+        static int Phase(int x) => x >= 23 || x < 6 ? 3 : x >= 18 ? 2 : x >= 10 ? 1 : 0;     // the original's boundaries: 6, 10, 18 and the night (23)
+        bool cross = Phase(h) != Phase(hour);
+        if (!cross || player == null || sea.Active) return;
+        if (Conv.ToInt(host.It.CallTop("QuickSaveGameEnabled")) == 0 || Conv.ToInt(host.It.CallTop("LAi_group_IsActivePlayerAlarm")) != 0) { lightHour = h; return; }   // later, when the hero is free
+        var p = player.ScriptPos;
+        string loc = Conv.ToStr(host.It.CallTop("LAi_FindNearestFreeLocator", V.Str("goto"), V.Float(p.X), V.Float(p.Y), V.Float(p.Z)));
+        var mc = host.It.CallTop("GetMainCharacter").Attr;
+        string locId = mc?.Find("location", false)?.Value ?? "";
+        if (loc == "" || locId == "") { GD.Print("[light] hour " + h + " -> " + hour + ": no free goto locator, the light set stays"); return; }
+        GD.Print($"[light] hour {h} -> {hour}: the location '{locId}' is entered again at '{loc}' for the new light set");
+        host.It.CallTop("DoReloadCharacterToLocation", V.Str(locId), V.Str("goto"), V.Str(loc));
+        host.It.CallTop("DoQuestCheckDelay", V.Str("pchar_back_to_player"), V.Float(1.0f));
+    }
+
     // ------------------------------------------------------------------ saving
     // Owner's rule: the game can be saved everywhere unless the hero has his sword out, a dialog / cut-scene is running or enemies are after him in this
     // location. The quest scripts switch InterfaceStates.Buttons.Save.enable off for whole story chapters (Tut_start, the mutiny ...) and rely on later
@@ -867,6 +893,7 @@ public partial class Main : Node
                 clockAcc -= step;
                 host.It.CallTop("AddTimeToCurrent", V.Int(0), V.Int(1));
             }
+            if (locations.Count > 0) SwitchLightSet(player);
         }
 
         // the engine tells the script about every frame of every character: this is what drives the AI templates
