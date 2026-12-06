@@ -655,6 +655,12 @@ if ($Quests) {
         # entering the townhall of Oxbay: Albermal walks up to the hero and talks by himself (SetActorDialogAny2Pchar + LAi_ActorFollow)
         $fail += Invoke-Godot 'q_albermal' (@('--ctl=Quick_Load@200', '--set=Characters[0].quest.goto_Oxbay_Albermal.win_condition.l1=location@250', '--set=Characters[0].quest.goto_Oxbay_Albermal.win_condition.l1.location=Oxbay_townhall@250',
             '--set=Characters[0].quest.goto_Oxbay_Albermal.win_condition=goto_Oxbay_Albermal@250', '--call=DoReloadCharacterToLocation(Oxbay_townhall,reload,reload1)@300', '--answer=1@1200', '--answer=1@1300', '--shot-frame=1700')) 200 @('CALL SetActorDialogAny2Pchar(Albermal', "node 'Albermal_go_out'")
+        # English line 1, the end: the governor pays for Albermal (good time 50000 / late 20000), the state goes back to "empty", the next quest number is 2 (tools/test_quest_chain.py)
+        foreach ($al in @(@('good_time', 50000), @('late', 20000))) {
+            $fail += Invoke-Godot "q_eng1end_$($al[0])" (@('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250') + $pat + @("--set=Characters[0].questTemp.State=Albermal_$($al[0])@256", '--set=Characters[0].money=0@256',
+                '--call=DoReloadCharacterToLocation(Redmond_Residence,reload,reload1)@300', '--dialog=eng_guber@600') + @(700, 800, 900, 1000 | ForEach-Object { "--answer=1@$_" }) +
+                @('--dump=Characters[0].questTemp.State@1100', '--dump=Characters[0].questTemp.CurQuestNumber@1100', '--dump=Characters[0].money@1100', '--shot-frame=1200')) 200 @('State = "empty"', 'CurQuestNumber = "2"', "money = `"$($al[1])`"")
+        }
         # English line 2: governor sends the hero to talk to four pirates (Morgan, Morris, Mansfield, Jackman: each dialog counts up questTemp.Count), then the governor pays 15000 (Step_2_4).
         # Character indexes in --set/--dump paths are written Characters[#Id] (looked up with GetCharacterIndex by the test hook, game/Main.cs ResolveCharIdx).
         $e2 = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--call=LAi_SetImmortal(#Blaze,1)@251') + $pat + @('--set=Characters[0].questTemp.State=empty@256', '--set=Characters[0].questTemp.CurQuestNumber=2@256',
@@ -667,8 +673,8 @@ if ($Quests) {
         $e2 += @("--dump=Characters[0].questTemp.State@$f", "--call=DoReloadCharacterToLocation(Redmond_Residence,reload,reload1)@$($f + 10)", "--dialog=eng_guber@$($f + 500)")
         $f += 500
         1..7 | ForEach-Object { $f += 100; $e2 += "--answer=1@$f" }
-        $e2 += @("--dump=Characters[0].questTemp.State@$($f + 100)", "--dump=Characters[0].money@$($f + 100)", "--shot-frame=$($f + 200)")
-        $fail += Invoke-Godot 'q_eng2' $e2 700 @("node 'Step_2_2'", 'State = "after_talks_with_pirates"', "node 'Step_2_4'", 'State = "empty"', 'money = "115000"')
+        $e2 += @("--dump=Characters[0].questTemp.State@$($f + 100)", "--dump=Characters[0].money@$($f + 100)", "--dump=Characters[0].questTemp.CurQuestNumber@$($f + 100)", "--shot-frame=$($f + 200)")
+        $fail += Invoke-Godot 'q_eng2' $e2 700 @("node 'Step_2_2'", 'State = "after_talks_with_pirates"', "node 'Step_2_4'", 'State = "empty"', 'money = "115000"', 'CurQuestNumber = "3"')
         # English line 3 (Cumana raid): Morgan "hot business" -> companion, Jackman joins; the governor of Cumana (Capture_Gover_dialog, node EngLine3Quest_Venesuela_attack) names the gold -> Any_fort_3 -> Morgan splits the gold -> state empty
         $e3 = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--call=LAi_SetImmortal(#Blaze,1)@251') + $pat + @('--set=Characters[0].questTemp.State=empty@256', '--set=Characters[0].questTemp.CurQuestNumber=3@256', '--set=Characters[0].questTemp.Waiting_time=60@256',
             '--call=SaveCurrentQuestDateParam(questTemp)@258', '--call=LAi_SetHuberType(#Henry+Morgan)@259', '--call=ChangeCharacterAddressGroup(#Henry+Morgan,Redmond_HouseInsideR20,sit,sit1)@259', '--set=Characters[#Henry+Morgan].dialog.currentnode=hot_business@259',
@@ -773,6 +779,29 @@ if ($Quests) {
 --shot-frame=8900
 '@ -split "`r?`n"
         $fail += Invoke-Godot 'q_eng6' $eng6 800 @('State = "MorrisWillams_GoToMorrisBegin"', 'Group_SetAddress(Willams_Group, Redmond', 'node ''Step_6_2''', 'QuestComplete(MorrisWillams_InTavernWithWillams)', 'State = "MorrisWillams_ToModifordForCoolTalking"', 'node ''Step_6_5''', 'State = "MorrisWillams_ModifordPolitic"')
+        # English line 6, the tails after the first half (Albermal in the tavern; state injected, money 200000): drive his dialog to the end of the step (state empty, number 7)
+        #   bye = leave Williams to his debt; pay = 140000 at once; board = the pinnace was boarded and 140000 found -> Step_E_10, GiveMoney, Step_E_14 (cuirass map, SeekCirassa)
+        foreach ($t in @(@('bye', 'MorrisWillams_ModifordPolitic', @(1, 1, 1, 1), @('money = "200000"')), @('pay', 'MorrisWillams_ModifordPolitic', @(1, 1, 2), @('money = "60000"')),
+                         @('board', 'MorrisWillams_PinnaceBoard', @(1, 2, 1), @('money = "60000"', "map_martiniqua")),
+                         @('nfbye', 'MorrisWillams_PinnaceNotFound', @(1, 2, 1), @('money = "200000"')))) {
+            $a6 = @('--ctl=Quick_Load@200', '--call=LAi_SetImmortal(#Blaze,1)@251', "--set=Characters[0].questTemp.State=$($t[1])@256", '--set=Characters[0].questTemp.CurQuestNumber=6@256', '--set=Characters[0].money=200000@256', '--call=ChangeCharacterAddressGroup(#Albermal,Redmond_tavern,goto,goto2)@260', '--call=DoReloadCharacterToLocation(Redmond_tavern,reload,reload1)@300', '--dialog=Albermal@800')
+            $fr = 900; foreach ($ans in $t[2]) { $a6 += "--answer=$ans@$fr"; $fr += 100 }
+            $e6 = $fr + 200
+            $a6 += @("--call=DialogExit()@$($fr + 100)", "--dump=Characters[0].questTemp.State@$e6", "--dump=Characters[0].questTemp.CurQuestNumber@$e6", "--dump=Characters[0].money@$e6", "--dump=Characters[0].items.map_martiniqua@$e6", "--shot-frame=$($fr + 300)")
+            $fail += Invoke-Godot "q_eng6_$($t[0])" $a6 200 (@('State = "empty"', 'CurQuestNumber = "7"') + $t[3])
+        }
+        # side quest Ascold (Egyptian powder): the shopkeeper of Quebradas Costillas asks for it (record 1), and sends the hero to Ascold when the powder is found (record 2, GoToAscold)
+        foreach ($t in @(@('ask', '1', @(1, 3), @('Ascold = "Seek_powder"', 'QuestInfo.Ascold')), @('found', 'PowderWasSeek', @(1, 3, 2, 1, 1, 1, 1), @('Ascold = "GoToAscold"')))) {
+            $as = @('--ctl=Quick_Load@200', "--set=Characters[0].questTemp.Ascold=$($t[1])@250", '--call=DoReloadCharacterToLocation(QC_Store,reload,reload1)@300', '--dialog=Peter_Blowhorn@800')
+            $fr = 900; foreach ($ans in $t[2]) { $as += "--answer=$ans@$fr"; $fr += 100 }
+            $as += @("--dump=Characters[0].questTemp.Ascold@$($fr + 100)", "--dump=Characters[0].QuestInfo.Ascold@$($fr + 100)", "--shot-frame=$($fr + 200)")
+            $fail += Invoke-Godot "q_side_ascold_$($t[0])" $as 200 $t[3]
+        }
+        # side quest Church_help: Father Bernard (Redmond church) offers the errand to Greenford (menu -> "quest lines" -> church_help -> ... church_help_6: header, record 1, quest.church_help = to_greenford)
+        $ch = @('--ctl=Quick_Load@200', '--set=Characters[0].reputation=80@250', '--call=DoReloadCharacterToLocation(Redmond_church,reload,reload1)@300', '--dialog=Father_Bernard@800')
+        $fr = 900; foreach ($ans in @(2, 3, 1, 1, 1, 1, 1, 1, 1, 1)) { $ch += "--answer=$ans@$fr"; $fr += 100 }
+        $ch += @("--dump=Characters[#Father+Bernard].quest.church_help@$($fr + 100)", "--dump=Characters[0].QuestInfo.Church_help@$($fr + 100)", "--shot-frame=$($fr + 200)")
+        $fail += Invoke-Godot 'q_side_church' $ch 200 @('church_help = "to_greenford"', 'QuestInfo.Church_help')
         # English line 7 (seven treasures): Step_7_1 -> Step_7_3 (GenQuestBox of the caves) -> the box of Antigua_Cave opens (OpenBox, itemsbox.ini) -> the gold is handed over (Step_7_4..7_6) -> 70000, quest 8
         $eng7 = @'
 --ctl=Quick_Load@200

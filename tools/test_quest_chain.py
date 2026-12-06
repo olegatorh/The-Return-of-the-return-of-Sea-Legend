@@ -8,8 +8,13 @@ rt = open(os.path.join(here, 'run_tests.ps1'), encoding='utf-8', errors='replace
 scen = {}
 for m in re.finditer(r"Invoke-Godot\s+'(q_\w+)'(.*?)(?=\n\s*\$fail \+= Invoke-Godot|\Z)", rt, re.S):
     scen[m.group(1)] = m.group(2)
+# scenarios generated in a foreach loop (name "q_eng6_$(...)"): the text of the loop up to the next comment line stands for the whole family
+for m in re.finditer(r'"(q_\w+_)\$\(', rt):
+    blk = rt[m.start():]
+    cut = re.search(r'\n\s*#', blk)
+    scen[m.group(1) + '*'] = blk[:cut.start()] if cut else blk
 # step -> scenarios that drive it (by the scenario names of the step) and the number the step must hand over
-steps = {1: ('q_albermal', 'q_engsea'), 2: ('q_eng2',), 3: ('q_eng3', 'q_eng3late'), 4: ('q_eng4',), 5: ('q_eng5',), 6: ('q_eng6',), 7: ('q_eng7',),
+steps = {1: ('q_albermal', 'q_engsea', 'q_eng1end_*'), 2: ('q_eng2',), 3: ('q_eng3', 'q_eng3late'), 4: ('q_eng4',), 5: ('q_eng5',), 6: ('q_eng6', 'q_eng6_*'), 7: ('q_eng7',),
          8: ('q_eng8', 'q_eng8sea'), 9: ('q_eng9', 'q_eng9sea'), 10: ('q_eng10',), 11: ('q_eng11',), 12: ('q_eng12',)}
 handover = {1: 'empty', 2: '3', 3: '4', 4: '5', 5: '6', 6: '7', 7: '8', 8: '9', 9: '10', 10: '11', 11: '12', 12: '13'}
 bad = 0

@@ -49,24 +49,25 @@ behaviour, not a break.
 
 The scenarios start each step from a quick save with the state injected; a single run of the whole line is not practical (sea battles in 8 steps). The
 chain is therefore checked by `python tools/test_quest_chain.py` (static, seconds): per step it prints the scenario(s) and whether one of them asserts the
-number/state the step hands over. Gaps at the time of writing (the scenario stops before the end of the step):
+number/state the step hands over. At the time of writing every step is proven to its end by at least one scenario (step 1: `q_eng1end_good_time` / `_late`;
+step 2: `q_eng2`; step 6: `q_eng6_bye`, `_pay`, `_board`, `_nfbye`).
 
-* step 1: the hand-over (`State = "empty"` after the reward) is not asserted by `q_albermal` / `q_engsea`;
-* step 2: `CurQuestNumber = "3"` is not asserted (the scenario does reach `Step_2_4`);
-* step 6: only the first half is driven (up to `MorrisWillams_ModifordPolitic`). Two tails are not driven: (a) politic branch -> Albermal in the tavern
-  (`Albermal.c` sets number 7); (b) arrest branch: `ArrestedToUsurer` -> usurer `Step_E_6` -> `ArrestedSeekInfo` -> tavern `ArrestedSeekInfoFather` -> cave fight
-  (`SeekCirassa`, `AfterFightInShore`, `AftreFightingInCave`) -> `AfterFightGoRedmond` -> usurer `Step_E_10..13` (number 7, `CloseQuestHeader`).
+Step 6 still has branches that are **not driven** (state injection only covers the Albermal dialog tails):
+* `Step_E_10` after a real pinnace boarding at sea (the sea chase, `MorrisWillams_CheckTimeForForward` / `PinnaceBoard` etc. are triggered by hand);
+* the arrest branch: `Step_E_12/13` -> `MorrisWillams_GoToHimselfBussines` -> `MorrisWillams_Arrest` -> Eng_guber `Step_6_6/6_7` -> usurer `Step_E_6` -> `ArrestedSeekInfo` ->
+  tavern `ArrestedSeekInfoFather` -> cave fight (`SeekCirassa`, `AfterFightInShore`, `AftreFightingInCave`) -> `AfterFightGoRedmond` -> usurer `Step_E_10..13`;
+* the Martinique cuirass side quest (`MorrisWillams_SeekCirassa` at `Falaise_shore_ship`) that `q_eng6_board` only starts.
 
 ## 3. Side quests with an existing character
 
 | Header | NPC | Closed | Test |
 |---|---|---|---|
-| ANIMISTS (35 records) | Unhappy women / Hol governor / church | yes | none yet |
-| Ascold (13) | QC_Store | yes | none yet |
-| Church_help (14) | Father Bernard (Redmond), Barbados church / tavern | yes | none yet |
-| gambled_girl (16) | Habitue | yes | none yet |
-| chest (5) | Oweyn McDorey, CursedPirate | opened, finished with record 5 (no `CloseQuestHeader`) | none yet |
-| ContractWithHell (1) | Azzy | header deleted at the end | none yet |
+| Ascold (13 records; `questTemp.Ascold`, 30+ states) | Peter Blowhorn (store of Quebradas Costillas), Ascold, Havana tavern, Cap_attack | yes (several endings, `BreakeQuest` / `Ascold_OverBusiness`) | `q_side_ascold_ask`, `q_side_ascold_found` (offer and the recommendation to Ascold); the rest (mummy, grave, Havana, ships) not driven |
+| Church_help (14) | priest of Redmond (`PR_church.c`), Barbados church / tavern | yes | `q_side_church` (offer, record 1); the Greenford / Barbados steps not driven |
+| ANIMISTS (35) | women at the Dutch governor, Hol_guber, PR_church, many NPCs | yes | none (starts only after Church_help is done) |
+| gambled_girl (16) | Habitue (random tavern guest), Fra_guber, Virginie | yes | none |
+| chest (5) | Oweyn McDorey (Oxbay shipyard) | opened | none: reachable only after `Quest.Story_OxbayCaptured` which nothing sets (belongs to the unfinished Blaze story) |
+| ContractWithHell (1) | Azzy | header deleted at the end | none |
 
 ## 4. Unreachable (original gap) - do not spend time on these without new content
 
