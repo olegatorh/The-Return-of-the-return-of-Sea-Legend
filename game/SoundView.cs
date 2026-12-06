@@ -144,8 +144,16 @@ public partial class SoundView : Node
     {
         if (aliases.TryGetValue(name, out var a))
         {
-            var (f, v) = a.Files[rng.Next(a.Files.Count)];
-            return (FindFile(f), v * a.Volume);
+            // an alias lists several files and some of them are not in the game data (e.g. VOICE\Dut_m_a_010 of "poorman"): when the pick is missing
+            // the next listed file is played instead of silence
+            int start = rng.Next(a.Files.Count);
+            for (int k = 0; k < a.Files.Count; k++)
+            {
+                var (f, v) = a.Files[(start + k) % a.Files.Count];
+                string? found = FindFile(f);
+                if (found != null) return (found, v * a.Volume);
+            }
+            return (null, 1f);
         }
         return (FindFile(name), 1f);
     }
