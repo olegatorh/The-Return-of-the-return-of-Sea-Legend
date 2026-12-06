@@ -1,4 +1,4 @@
-# Regression checks without playing by hand.
+﻿# Regression checks without playing by hand.
 #   ./run_tests.ps1            unit tests (interpreter semantics, parser corpus, headless boot, format readers, language layer) + game build
 #   ./run_tests.ps1 -Smoke     + Godot main-menu smoke run (needs a window; ~10 s), fails on [errors]/[unresolved]/script exceptions
 #   ./run_tests.ps1 -Intro     + the reference intro run from the main menu into the first location (~3 min), same checks
@@ -1368,6 +1368,327 @@ if ($Sea) {
         $env:SEADOGS_MODS = 'sea_survivors'; $env:SEADOGS_MODCFG = 'sea_survivors.PickupLength=3;sea_survivors.CaptainServiceChance=1'; $env:SEADOGS_SURVIVORS_CAPTAIN = '1'; $env:SEADOGS_SURVIVORS_SINK = '1'; $env:SEADOGS_SURVIVORS_NEAR = '1'; $env:SEADOGS_PLAYERHP = '9000'
         $fail += Invoke-Godot 'mods_survivors' ($fg[0..($fg.Count - 4)] + @('--shot-frame=2000')) 400 @('survivors swim in the water, the captain among them', 'a sailor is taken aboard', 'a captain is taken aboard, outcome 4', '[mod] survivor: a sailor')
         Remove-Item Env:SEADOGS_SURVIVORS_CAPTAIN, Env:SEADOGS_SURVIVORS_SINK, Env:SEADOGS_SURVIVORS_NEAR, Env:SEADOGS_PLAYERHP
+        # ---- mod tavern_hunt (mods/tavern_hunt/scenario.ps1.txt)
+        # Scenarios of the mod tavern_hunt, in the style of the mods_* runs of run_tests.ps1 (inside `if ($Smoke -or $Sea)`, after the other mods_* runs).
+        # Test hooks of the mod (scripts/tavern_hunt.c): TavHunt_TestDump, TavHunt_TestKill (the capture path: hit points 0 + evntQuestsCheck), TavHunt_TestPlace(isle),
+        # TavHunt_TestMoney, TavHunt_TestLocators. Days are advanced with AddDataToCurrent(0,0,N) (posts NextDay like a real day change).
+        if (Test-Path "$root\saves\quicksave.sdsave") {
+            $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODLOG = '1'; $env:SEADOGS_MODS = 'tavern_hunt'; $env:SEADOGS_MODCFG = ''
+            # 1. the whole dialog life of a job in the Antigua tavern (answer 4 of the main menu = "who is wanted?"): offer -> accept -> asked again = reminder (days left),
+            #    the target dies by the capture path (TestKill) -> the same question pays the reward -> cooldown ("nothing new yet") -> 4 days later a new offer -> accept -> 20 days later the bounty expires
+            $rl = '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)'
+            $th = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].location.from_sea=Antigua_port@256', '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300',
+                    '--set=Characters[#Ronald+Shorter].quest.meeting=1@350', '--call=TavHunt_TestMoney()@360',
+                    '--dialog=Ronald_Shorter@600', '--answer=4@700', '--answer=1@800', '--answer=1@900',
+                    '--dialog=Ronald_Shorter@1300', '--answer=4@1400', '--dump=Dialog.Text@1450', '--answer=1@1500',
+                    '--call=TavHunt_TestKill()@1550',
+                    '--dialog=Ronald_Shorter@1900', '--answer=4@2000', '--answer=1@2100', '--answer=1@2200', '--call=TavHunt_TestMoney()@2250',
+                    '--dialog=Ronald_Shorter@2600', '--answer=4@2700', '--dump=Dialog.Text@2750', '--answer=1@2800',
+                    '--call=AddDataToCurrent(0,0,4)@2850', ($rl + '@2900'),      # a day change moves the barman from his place: enter the tavern again
+                    '--dialog=Ronald_Shorter@3300', '--answer=4@3400', '--answer=1@3500', '--answer=1@3600',
+                    '--call=AddDataToCurrent(0,0,20)@3700', '--call=TavHunt_TestDump()@3750', ($rl + '@3800'),
+                    '--dialog=Ronald_Shorter@4200', '--answer=4@4300', '--dump=Dialog.Text@4350', '--answer=1@4400', '--shot-frame=4500')
+            $fail += Invoke-Godot 'mods_tavhunt_dialog' $th 500 @('[mods] patched DIALOGS/Common_Tavern.c: tavern_hunt (3/3 edits', "answer 4 -> node 'TavHunt_ask'", '[mod] offer TavHunt_0', "answer 1 -> node 'TavHunt_accept'", '[mod] job taken',
+                'усе сказано: корабель', '[mod] target TavHunt_0 is dead', "answer 1 -> node 'TavHunt_pay'", '[mod] reward paid', 'Нових чуток поки немає', '[mod] offer TavHunt_1', '[mod] job expired: TavHunt_1') @('anchor not found', 'anchor ambiguous', 'tavern_hunt: warning')
+            # 2. the target at sea: the sea login of its island puts the group there (like the governor job), it attacks, a broadside sinks it (its hull is set to 1), the job turns to "done"
+            $env:SEADOGS_PLAYERHP = '9000'
+            $ts = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=TavHunt_Ask()@305', '--call=TavHunt_Accept()@306', '--call=TavHunt_TestPlace(QuebradasCostillas)@307', '--call=SetPlayerShipLocation(184)@320',
+                    '--goto=reload.reload1@400', '--ctl=ChrAction@450', '--sail=+1@700', '--sail=+1@705', '--set=Characters[#TavHunt_0].Ship.HP=1@2300', '--seapos=-110,100,0@2400', '--duel@2450')
+            foreach ($f in 2500, 2560, 2620, 2680, 2740, 2800, 2860, 2920, 2980, 3040, 3100, 3160, 3220, 3280, 3340, 3400) { $ts += "--duel@$($f - 5)"; $ts += "--fire@$f" }      # the ship is parked abeam again before every broadside
+            $ts += @('--call=TavHunt_TestDump()@3600', '--shot-frame=3700')
+            $fail += Invoke-Godot 'mods_tavhunt_sea' $ts 450 @("ship TavHunt_0 group='TavHunt_Group'", 'relation Blaze -> TavHunt_0', 'TavHunt_0 is dead: the ship sinks', '[mod] target TavHunt_0 is dead', '[mod] dump: state done')
+            Remove-Item Env:SEADOGS_PLAYERHP -ErrorAction SilentlyContinue
+            # 3. save / load of the job: state, target character, sea group survive; the event hooks work after the load (the capture path still turns the job to "done")
+            $sv = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].location.from_sea=Antigua_port@256', '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300',
+                    '--set=Characters[#Ronald+Shorter].quest.meeting=1@350', '--dialog=Ronald_Shorter@600', '--answer=4@700', '--answer=1@800', '--answer=1@900', '--save=zz_thsave@1050', '--call=TavHunt_Forget()@1100',
+                    '--load=zz_thsave@1200', '--call=TavHunt_TestDump()@1600', '--call=TavHunt_TestKill()@1650', '--call=TavHunt_TestDump()@1700', '--shot-frame=1800')
+            $fail += Invoke-Godot 'mods_tavhunt_save' $sv 300 @('[mod] dump: state tip id TavHunt_0', 'dead 0', '[mod] target TavHunt_0 is dead', '[mod] dump: state done')
+            Remove-Item "$root\saves\zz_thsave.*" -ErrorAction SilentlyContinue
+            # 4. every island has a locator for the group; the mod switched off: the answer is not there (answer 4 of the main menu is "leave")
+            $fail += Invoke-Godot 'mods_tavhunt_loc' @('--ctl=Quick_Load@200', '--call=TavHunt_TestLocators()@400', '--shot-frame=450') 120 @('[mod] locators: QuebradasCostillas=', 'KhaelRoa=')
+            $env:SEADOGS_MODS = ''; $env:SEADOGS_NOMODS = '1'
+            $fail += Invoke-Godot 'mods_tavhunt_off' @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].location.from_sea=Antigua_port@256', '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300',
+                '--set=Characters[#Ronald+Shorter].quest.meeting=1@350', '--dialog=Ronald_Shorter@600', '--answer=4@700', '--shot-frame=800') 200 @("answer 4 -> node 'exit'") @("node 'TavHunt", 'patched DIALOGS/Common_Tavern.c: tavern_hunt')
+            $env:SEADOGS_MODLOG = ''; $env:SEADOGS_MODCFG = ''
+        }
+        $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = ''
+        # ---- mod live_ransom (mods/live_ransom/scenario.ps1.txt)
+                # ---- mod live_ransom (paste into the mods block of run_tests.ps1, after the mods_survivors scenario; $fail, Invoke-Godot as there) ----
+                # The governor of Antigua (Major_Antigua, England; England is at war with Spain and Holland) gets a new answer in the job menu ("work"): an order for a LIVE captain of a hostile nation.
+                # Prisoners are made by script (SetCharToPrisoner) or through the real ransack screen (LaunchRansackCaptain + CAPTURE_BUTTON, the click of the boarding loot flow).
+                # Config for determinism: always an offer, Spain only, rank = 2 + hero rank / 3, 20 days (no random part).
+                $env:SEADOGS_LANGLOG = '1'      # the dialog lines (Ukrainian) go to the log as [lang] line / answer
+                $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODS = 'live_ransom'; $env:SEADOGS_MODCFG = 'live_ransom.OfferChance=100;live_ransom.Nations=spa;live_ransom.RankExtra=0;live_ransom.DaysExtra=0'
+                $lrGov = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].location.from_sea=Antigua_port@256', '--call=SetNationRelation2MainCharacter(0,1)@280',
+                           '--call=DoReloadCharacterToLocation(Antigua_townhall,reload,reload1)@300', '--set=Characters[#Major_Antigua].quest.meeting=1@590', '--set=Characters[#Major_Kingstown].quest.meeting=1@590')
+                # accept -> three prisoners (England rank 20, Spain rank 1, Spain rank 20) -> wrong nation / too low a rank are refused, the right one is paid DOUBLE what the governor pays in "hand over a prisoner" (10250 -> 20500),
+                # leaves the passenger list, the order ends; reputation +2
+                $lrPr = @('--set=Characters[#Esteban+Castillo].nation=0@320', '--set=Characters[#Esteban+Castillo].rank=20@321', '--call=SetCharToPrisoner(#Esteban+Castillo)@322',
+                          '--set=Characters[#Ronald+Shorter].nation=2@330', '--set=Characters[#Ronald+Shorter].rank=1@331', '--call=SetCharToPrisoner(#Ronald+Shorter)@332',
+                          '--set=Characters[#William+Blaker].nation=2@340', '--set=Characters[#William+Blaker].rank=20@341', '--call=SetCharToPrisoner(#William+Blaker)@342')
+                $lr1 = $lrGov + $lrPr + @('--dialog=Major_Antigua@600', '--answer=1@700', '--answer=2@800', '--answer=1@900', '--answer=1@1000', '--dump=Characters[0].GenQuest.LiveRansom@1050',
+                    '--dialog=Major_Antigua@1100', '--answer=1@1200', '--answer=2@1300', '--answer=1@1400', '--answer=1@1500', '--answer=1@1600', '--answer=2@1700', '--answer=1@1800', '--answer=3@1900', '--answer=1@2000',
+                    '--dump=Characters[0].reputation@2050', '--dump=Characters[0].GenQuest.LiveRansom@2050', '--dump=Characters[0].Fellows.Passengers@2050', '--shot-frame=2100')
+                $fail += Invoke-Godot 'lr_deliver' $lr1 400 @('[mod] live_ransom: ready', "[mods] patched DIALOGS/Common_govenor.c: live_ransom (2/2 edits", "answer 2 -> node 'LiveRansom_start'", 'offers nation 2 rank 2 days 20', 'accepted from Major_Antigua: nation 2, rank 2, days 20',
+                    'giverIdx = "915"', "answer 1 -> node 'LiveRansom_deliver'", 'Підходящих полонених у вашому трюмі: 1', 'handed over prisoner_1380 (nation 0, rank 20), verdict 2', 'handed over prisoner_1381 (nation 2, rank 1), verdict 3',
+                    'handed over prisoner_1382 (nation 2, rank 20), verdict 0', '[mod] live_ransom: paid 20500', 'reputation = "52"', 'GenQuest.LiveRansom: no such attribute', 'Quantity = "2"') @('anchor not found', 'anchor ambiguous', 'live_ransom: warning')
+                # second order while one is active (another governor, Kingstown, England): refused; cancelling at the first governor costs 1 reputation and frees the order; the same day he has nothing more
+                $lr2 = $lrGov + @('--dialog=Major_Antigua@600', '--answer=1@700', '--answer=2@800', '--answer=1@900', '--answer=1@1000',
+                    '--set=Characters[0].location.from_sea=Oxbay_port@1100', '--call=DoReloadCharacterToLocation(Oxbay_townhall,reload,reload1)@1110', '--dialog=Major_Kingstown@1500', '--answer=1@1600', '--answer=2@1700', '--answer=1@1800',
+                    '--set=Characters[0].location.from_sea=Antigua_port@1900', '--call=DoReloadCharacterToLocation(Antigua_townhall,reload,reload1)@1910', '--dump=Characters[0].reputation@2290',
+                    '--dialog=Major_Antigua@2300', '--answer=1@2400', '--answer=2@2500', '--answer=2@2600', '--answer=1@2700', '--dump=Characters[0].reputation@2750', '--dump=Characters[0].GenQuest.LiveRansom@2750',
+                    '--dialog=Major_Antigua@2800', '--answer=1@2900', '--answer=2@3000', '--answer=1@3100', '--shot-frame=3200')
+                $fail += Invoke-Godot 'lr_second' $lr2 500 @('accepted from Major_Antigua', 'два замовлення на живого капітана я вам не дам', 'order failed (cancel)', 'reputation = "50"', 'reputation = "49"', 'GenQuest.LiveRansom: no such attribute', 'На сьогодні такого замовлення в мене нема')
+                # timeout: 3 days; two days later it is still on, five days later the NextDay hook fails it (reputation -1); a new order the next day, its date set far back (no NextDay): the governor notices it when asked
+                $env:SEADOGS_MODCFG = 'live_ransom.OfferChance=100;live_ransom.Nations=spa;live_ransom.RankExtra=0;live_ransom.Days=3;live_ransom.DaysExtra=0'
+                $lr3 = $lrGov + @('--dialog=Major_Antigua@600', '--answer=1@700', '--answer=2@800', '--answer=1@900', '--answer=1@1000', '--dump=Characters[0].reputation@1050',
+                    '--call=AddDataToCurrent(0,0,2)@1100', '--dump=Characters[0].GenQuest.LiveRansom@1150', '--call=AddDataToCurrent(0,0,3)@1300', '--dump=Characters[0].GenQuest.LiveRansom@1400', '--dump=Characters[0].reputation@1400',
+                    '--dialog=Major_Antigua@1500', '--answer=1@1600', '--answer=2@1700', '--answer=1@1800', '--answer=1@1900',
+                    '--set=Characters[0].GenQuest.LiveRansom.control_year=1660@2000', '--dialog=Major_Antigua@2100', '--answer=1@2200', '--answer=2@2300', '--answer=1@2400', '--dump=Characters[0].GenQuest.LiveRansom@2450', '--dump=Characters[0].reputation@2450', '--shot-frame=2500')
+                $fail += Invoke-Godot 'lr_time' $lr3 500 @('accepted from Major_Antigua: nation 2, rank 2, days 3', 'active = "1"', 'order failed (time)', 'GenQuest.LiveRansom: no such attribute', 'reputation = "49"', 'Ви запізнилися: термін мого замовлення минув', 'reputation = "48"')
+                # a prisoner sold elsewhere meanwhile (the original sale to the same governor) -> nothing to hand over, the order stays; a pirate-nation captain (what a sea_survivors "serves you" captain is) never fits
+                $env:SEADOGS_MODCFG = 'live_ransom.OfferChance=100;live_ransom.Nations=spa;live_ransom.RankExtra=0;live_ransom.DaysExtra=0'
+                $lr4 = $lrGov + @('--set=Characters[#Esteban+Castillo].nation=3@320', '--set=Characters[#Esteban+Castillo].rank=20@321', '--call=SetCharToPrisoner(#Esteban+Castillo)@322',
+                    '--set=Characters[#Ronald+Shorter].nation=2@330', '--set=Characters[#Ronald+Shorter].rank=20@331', '--call=SetCharToPrisoner(#Ronald+Shorter)@332',
+                    '--dialog=Major_Antigua@600', '--answer=1@700', '--answer=2@800', '--answer=1@900', '--answer=1@1000',
+                    '--dialog=Major_Antigua@1100', '--answer=1@1200', '--answer=2@1300', '--answer=3@1400',
+                    '--dialog=Major_Antigua@1500', '--answer=3@1600', '--answer=2@1700', '--answer=1@1800', '--answer=1@1900', '--answer=1@2000', '--dump=Characters[0].Fellows.Passengers@2050',
+                    '--dialog=Major_Antigua@2100', '--answer=1@2200', '--answer=2@2300', '--answer=1@2400', '--answer=1@2500', '--dump=Characters[0].GenQuest.LiveRansom@2550', '--shot-frame=2600')
+                $fail += Invoke-Godot 'lr_sold' $lr4 500 @('Підходящих полонених у вашому трюмі: 1', "answer 1 -> node 'sell_prisoner_3'", 'Quantity = "1"', 'Підходящих полонених у вашому трюмі: 0', 'handed over prisoner_1380 (nation 3, rank 20), verdict 2', 'active = "1"')
+                # the real capture path + save / load: the ransack screen (CAPTURE_BUTTON = SetCharToPrisoner) takes a Spanish rank 20 commander; save, damage the state (rank 99, no money), load: the order and the prisoner are back; deliver after the load
+                $lr5 = $lrGov + @('--dialog=Major_Antigua@600', '--answer=1@700', '--answer=2@800', '--answer=1@900', '--answer=1@1000',
+                    '--set=Characters[#Cayman+Commander].nation=2@1050', '--set=Characters[#Cayman+Commander].rank=20@1051', '--call=LaunchRansackCaptain(#Blaze,#Cayman+Commander)@1100', '--mouse=CAPTURE_BUTTON@1200', '--dump=Characters[0].Fellows.Passengers@1300',
+                    '--save=zz_lr_test@1400', '--set=Characters[0].GenQuest.LiveRansom.rank=99@1450', '--set=Characters[0].Money=1@1451', '--load=zz_lr_test@1500', '--dump=Characters[0].GenQuest.LiveRansom@2300', '--dump=Characters[0].Money@2300',
+                    '--dialog=Major_Antigua@2400', '--answer=1@2500', '--answer=2@2600', '--answer=1@2700', '--answer=1@2800', '--dump=Characters[0].Money@2850', '--dump=Characters[0].GenQuest.LiveRansom@2850', '--dump=Characters[0].Fellows.Passengers@2850', '--shot-frame=2900')
+                $fail += Invoke-Godot 'lr_save' $lr5 600 @('ransack_captain.ini', 'id1 = "1380"', '[save] saved SAVE\zz_lr_test', 'rank = "2"', 'money = "100000"', 'Підходящих полонених у вашому трюмі: 1', 'handed over prisoner_1380 (nation 2, rank 20), verdict 0', 'live_ransom: paid 22832', 'money = "122832"', 'Quantity = "0"')
+                Remove-Item "$root\saves\zz_lr_test.*" -ErrorAction SilentlyContinue
+                # a governor with no hostile nation (Nations=fra: England and France are neutral) has nothing to order
+                $env:SEADOGS_MODCFG = 'live_ransom.OfferChance=100;live_ransom.Nations=fra'
+                $lr6 = $lrGov + @('--dialog=Major_Antigua@600', '--answer=1@700', '--answer=2@800', '--answer=1@900', '--shot-frame=1000')
+                $fail += Invoke-Godot 'lr_nowar' $lr6 300 @('has no hostile nation to order', 'Нині ми ні з ким не воюємо') @('accepted from')
+                # mod off = the original job menu: no LiveRansom node, no log line of the mod
+                $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = '1'
+                $fail += Invoke-Godot 'lr_off' ($lrGov + @('--dialog=Major_Antigua@600', '--answer=1@700', '--answer=2@800', '--answer=1@900', '--shot-frame=1000')) 300 @("answer 1 -> node 'work'") @('LiveRansom', '[mod] live_ransom', 'patched DIALOGS/Common_govenor.c')
+                Remove-Item Env:SEADOGS_LANGLOG -ErrorAction SilentlyContinue
+        $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = ''
+        # ---- mod rescue_op (mods/rescue_op/scenario.ps1.txt)
+        # Scenario of the mod rescue_op for run_tests.ps1 (paste into the -Sea block next to mods_survivors; uses Invoke-Godot, $root, $fail).
+        # The mod is forced to a known wreck: the island QuebradasCostillas (the island of the sea test recipe), berth quest_ship_3 (-41, 154), 3 people, 6 days; every tavern keeper has news (Chance = 1).
+        # Antigua tavern keeper Ronald Shorter gives the job (answers: 1 "meeting", 2 "quest lines", 5 = the new answer of the mod). England is made neutral first (an enemy nation's keeper says nothing).
+        # The scenarios save two files in saves\ (zz_rescue = job accepted, zz_rescue_part = 1 of 3 already taken aboard) and load them later: the job state lives in Characters[0].rescueop.*; they are deleted at the end.
+        $env:SEADOGS_MODS = 'rescue_op'; $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODLOG = '1'
+        $env:SEADOGS_MODCFG = 'rescue_op.Chance=1;rescue_op.Island=QuebradasCostillas;rescue_op.Locator=quest_ship_3;rescue_op.Survivors=3;rescue_op.Days=6'
+        $rt = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--call=SetNationRelation2MainCharacter(0,1)@255', '--set=Characters[0].location.from_sea=Antigua_port@256', '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300',
+                '--dialog=Ronald_Shorter@600', '--answer=1@700', '--answer=2@800', '--answer=5@900')
+        # 1. the offer (text, pay, days), accepting it (deadline), the state is saved with the game
+        $fail += Invoke-Godot 'mods_rescue_offer' ($rt + @('--answer=1@1000', '--answer=1@1100', '--dump=Characters[0].rescueop.state@1150', '--save=zz_rescue@1300', '--set=Characters[0].rescueop.rescued=1@1350', '--save=zz_rescue_part@1400', '--shot-frame=1450')) 300 `
+            @("answer 5 -> node 'rescue_start'", '[mod] rescue: offer ', 'QuebradasCostillas quest_ship_3', '3 people, 6 days, 320 per head, bonus 480', "answer 1 -> node 'rescue_accept'", '[mod] rescue: accepted, deadline 7.1.1665 (6 days)', 'state = "active"', '[save] saved SAVE\zz_rescue')
+        # 2. at sea: the island of the wreck, the swimmers appear at the wreck, the ship sails into them (reach 2 ship lengths): 3 of 3 taken aboard, state "aboard"
+        $seaArgs = @('--load=zz_rescue@200', '--call=DoReloadCharacterToLocation(QC_port,reload,reload1)@300', '--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450', '--sail=+1@700', '--seapos=-75,154,1.57@720')
+        $env:SEADOGS_MODCFG += ';rescue_op.PickupLength=2'
+        $fail += Invoke-Godot 'mods_rescue_sea' ($seaArgs + @('--dump=Characters[0].rescueop.state@1500', '--dump=Characters[0].rescueop.rescued@1500', '--shot-frame=1600')) 400 `
+            @('3 survivors of ', 'swim at the wreck (-41, 154)', 'hint: ', '[mod] rescue: taken aboard 3 of 3', '[mod] rescue: all aboard', 'state = "aboard"', 'rescued = "3"')
+        # 3. load of a job with 1 of 3 already rescued: only the 2 remaining swimmers are put back
+        $fail += Invoke-Godot 'mods_rescue_part' (@('--load=zz_rescue_part@200') + $seaArgs[1..($seaArgs.Count - 1)] + @('--shot-frame=1600')) 400 `
+            @('2 survivors of ', 'rescued 1 of 3', '[mod] rescue: taken aboard 3 of 3')
+        # 4. time is over at sea (the date is moved a week on): the script check of the module sees it, the swimmers drown, state "failed"
+        $env:SEADOGS_MODCFG = $env:SEADOGS_MODCFG.Replace(';rescue_op.PickupLength=2', ';rescue_op.PickupLength=0.1')
+        $fail += Invoke-Godot 'mods_rescue_sea_late' ($seaArgs + @('--call=AddDataToCurrent(0,0,7)@1000', '--dump=Characters[0].rescueop.state@1500', '--shot-frame=1600')) 400 `
+            @('3 survivors of ', '[mod] rescue: time is over, rescued 0 of 3', 'state = "failed"') @('[mod] rescue: taken aboard')
+        $env:SEADOGS_MODCFG = $env:SEADOGS_MODCFG.Replace(';rescue_op.PickupLength=0.1', '')
+        # 5. hand-over in the tavern: all 3 rescued -> 3 x 320 + bonus 480 = 1440, reputation +2, the job is closed (the second dialog needs --control to give the hero back)
+        $fail += Invoke-Godot 'mods_rescue_pay' ($rt + @('--answer=1@1000', '--answer=1@1100', '--set=Characters[0].rescueop.rescued=3@1200', '--set=Characters[0].rescueop.state=aboard@1200', '--control@1250', '--dump=Characters[0].reputation@1250',
+                '--dialog=Ronald_Shorter@1500', '--answer=2@1600', '--answer=5@1700', '--answer=1@1800', '--dump=Characters[0].Money@1900', '--dump=Characters[0].rescuelast@1900', '--dump=Characters[0].reputation@1900', '--shot-frame=1950')) 300 `
+            @("answer 1 -> node 'rescue_pay'", '[mod] rescue: handed over 3 of 3, paid 1440, all saved 1', 'money = "101440"', 'reputation = "52"')
+        # 6. the time is over with 2 of 3 aboard: only the per-head pay, no bonus (2 x 320 = 640), reputation +1
+        $fail += Invoke-Godot 'mods_rescue_partial' ($rt + @('--answer=1@1000', '--answer=1@1100', '--set=Characters[0].rescueop.rescued=2@1150', '--call=AddDataToCurrent(0,0,7)@1200', '--control@1250',
+                '--dialog=Ronald_Shorter@1500', '--answer=2@1600', '--answer=5@1700', '--answer=1@1800', '--dump=Characters[0].Money@1900', '--dump=Characters[0].reputation@1900', '--shot-frame=1950')) 300 `
+            @('[mod] rescue: time is over, rescued 2 of 3', "answer 1 -> node 'rescue_pay'", '[mod] rescue: handed over 2 of 3, paid 640, all saved 0', 'money = "100640"', 'reputation = "51"')
+        # 7. the time is over, nobody saved (on the map the NextDay event does it): reminder in the last days, the keeper closes the job, reputation -2
+        $fail += Invoke-Godot 'mods_rescue_failed' ($rt + @('--answer=1@1000', '--answer=1@1100', '--call=AddDataToCurrent(0,0,4)@1150', '--call=AddDataToCurrent(0,0,3)@1200', '--control@1250',
+                '--dialog=Ronald_Shorter@1500', '--answer=2@1600', '--answer=5@1700', '--answer=1@1800', '--dump=Characters[0].rescueop@1900', '--dump=Characters[0].reputation@1900', '--shot-frame=1950')) 300 `
+            @('[mod] rescue: 2 days left', '[mod] rescue: time is over, rescued 0 of 3', "answer 1 -> node 'rescue_close'", '[mod] rescue: closed', 'Characters[0].rescueop: no such attribute', 'reputation = "48"')
+        # 8. mod off = the original tavern: the node "quest lines" has no rescue answer, nothing of the mod in the log
+        $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = '1'
+        $fail += Invoke-Godot 'mods_rescue_off' ($rt + @('--shot-frame=1000')) 300 @("answer 2 -> node 'quest lines'") @("node 'rescue_start'", 'rescue_op: on', '[mod] rescue:')
+        Remove-Item "$root\saves\zz_rescue*" -ErrorAction SilentlyContinue
+        $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = ''
+        # ---- mod courier (mods/courier/scenario.ps1.txt)
+        # Scenarios of the mod courier, in the style of the mods_* runs of run_tests.ps1 (inside `if ($Smoke -or $Sea)`, after the other mods_* runs).
+        # Test overrides (Characters[0].courierTest.*, read by scripts/courier.c): force=1 (the offer always appears), city / type (tavern|gov|port) of the addressee,
+        # days, outcome (jail|lucky: result of breaking the seal), tip (true|false), kind (trade|war|merchant|gossip).
+        # Test hooks of the mod: Courier_Open() (breaks the seal like the Items button), Courier_TestLose() (the letter is lost), Courier_TestFantom(nation),
+        # Courier_TestSave() / Courier_TestLoad() (a private slot saves\courier_tmp, never the quick save: delete saves\courier_tmp.* afterwards).
+        # Days are advanced with AddDataToCurrent(0,0,N) (posts NextDay like a real day change).
+        # Answers in the Antigua tavern (Ronald Shorter): 1 'meeting', 2 'quest lines', 4 'courier_offer', 1 'courier_accept', 1 exit.
+        if (Test-Path "$root\saves\quicksave.sdsave") {
+            $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODLOG = '1'; $env:SEADOGS_MODS = 'courier'; $env:SEADOGS_MODCFG = ''
+            # the hero of the quicksave is an enemy of England: make everybody friendly so that the keeper talks and no recipient is excluded as hostile
+            $cf = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--call=SetNationRelation2MainCharacter(0,0)@251', '--call=SetNationRelation2MainCharacter(1,0)@252',
+                    '--call=SetNationRelation2MainCharacter(2,0)@253', '--call=SetNationRelation2MainCharacter(4,0)@254', '--set=Characters[0].location.from_sea=Antigua_port@256',
+                    '--set=Characters[0].courierTest.force=1@256', '--set=Characters[0].Money=1000@256')
+            $take = @('--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300', '--dialog=Ronald_Shorter@600', '--answer=1@700', '--answer=2@800', '--answer=4@900', '--answer=1@1000', '--answer=1@1100')
+            $gotoPort = @('--set=Characters[0].location.from_sea=Santiago_PORT@1150', '--call=DoReloadCharacterToLocation(Santiago_Head_port_house,reload,reload1)@1200', '--dialog=Pedro_Lameda@1700', '--answer=1@1800', '--answer=4@1900')
+            $toPort = @('--set=Characters[0].courierTest.city=Santiago@256', '--set=Characters[0].courierTest.type=port@256')
+            # 1. offer + accept in the tavern, then reading through the Items page (quest items tab, the button "break the seal"): the seal is broken, the letter text is filled
+            $fail += Invoke-Godot 'mods_courier_take' ($cf + $toPort + $take + @('--call=LaunchItems()@1300', '--click=I_QUESTITEMS@1400', '--click=EQUIP_BUTTON@1500', '--dump=Characters[0].courier.opened@1600', '--dump=Characters[0].Items@1600', '--shot-frame=1700')) 200 @('[mods] patched DIALOGS/Common_Tavern.c: courier', '[mods] patched ITEMS/items.h: courier', "answer 4 -> node 'courier_offer'", "answer 1 -> node 'courier_accept'", '[mod] courier: job taken', 'courier_letter = "1"', '[mod] courier: seal broken', 'opened = "1"') @('[errors]')
+            # 2. a SEALED letter to the port official, 2 days over the deadline but within the grace: paid with the late discount (the letter is taken away)
+            $fail += Invoke-Godot 'mods_courier_late' ($cf + $toPort + @('--set=Characters[0].courierTest.days=2@256') + $take + @('--call=AddDataToCurrent(0,0,4)@1130') + $gotoPort + @('--dump=Characters[0].Money@2000', '--shot-frame=2100')) 200 @("answer 4 -> node 'courier_deliver'", '[mod] courier: delivered sealed, paid ', 'job over: delivered sealed') @('[errors]')
+            # 3. an OPENED letter to the mayor (the mayor's menu: node_1, then answer 6), forced "lucky": paid, nothing else happens
+            $fail += Invoke-Godot 'mods_courier_lucky' ($cf + @('--set=Characters[0].courierTest.city=Santiago@256', '--set=Characters[0].courierTest.type=gov@256', '--set=Characters[0].courierTest.outcome=lucky@256') + $take + @('--call=Courier_Open()@1120', '--set=Characters[0].location.from_sea=Santiago_PORT@1150', '--call=DoReloadCharacterToLocation(Santiago_Residence,reload,reload1)@1200', '--dialog=Major_Santiago@1700', '--answer=1@1800', '--answer=6@1900', '--dump=Characters[0].Money@2000', '--shot-frame=2100')) 200 @("answer 6 -> node 'courier_deliver'", '[mod] courier: delivered opened, lucky, paid ', 'job over: delivered opened lucky') @('[errors]')
+            # 4. an OPENED letter, forced "caught": the bounty rises, no pay, the original jail flow (Hunters_GoToPrison) moves the hero into Santiago_prison (after the dialog is closed)
+            $fail += Invoke-Godot 'mods_courier_jail' ($cf + $toPort + @('--set=Characters[0].courierTest.outcome=jail@256') + $take + @('--call=Courier_Open()@1120') + $gotoPort + @('--answer=1@2000', '--dump=Characters[0].location@3600', '--dump=Characters[0].GenQuest.PrisonByHunters@3600', '--shot-frame=3700')) 500 @('[mod] courier: delivered opened, CAUGHT: bounty +15', 'location = "Santiago_prison"', 'PrisonByHunters = "1"') @('[errors]')
+            # 5. the letter is lost: delivery says so and the job fails (rep -2); and the same through the day change (NextDay)
+            $fail += Invoke-Godot 'mods_courier_lost' ($cf + $toPort + $take + @('--call=Courier_TestLose()@1120', '--call=AddDataToCurrent(0,0,1)@1200', '--dump=Characters[0].reputation@1400', '--dump=Characters[0].courier@1400', '--shot-frame=1450')) 200 @('[mod] courier: job over: failed lost', 'reputation = "48"', 'courier: no such attribute') @('[errors]')
+            # 6. expired: 9 days with a 2 day deadline (+4 grace): the letter is taken away, rep -1
+            $fail += Invoke-Godot 'mods_courier_expired' ($cf + $toPort + @('--set=Characters[0].courierTest.days=2@256') + $take + @('--call=AddDataToCurrent(0,0,9)@1130', '--dump=Characters[0].Items@1300', '--shot-frame=1400')) 200 @('[mod] courier: job over: failed expired') @('[errors]', 'courier_letter')
+            # 7. a TRUE merchant tip: the ship of the tip appears among the fantoms of that nation with the named cargo
+            $fail += Invoke-Godot 'mods_courier_merchant' ($cf + @('--set=Characters[0].courierTest.kind=merchant@256', '--set=Characters[0].courierTest.tip=true@256') + $take + @('--call=Courier_TestFantom(1)@1200', '--shot-frame=1300')) 200 @('[mod] courier: tip merchant true=1', '[mod] courier: the merchant of the tip is at sea:') @('[errors]')
+            # 8. save / load in the middle of a job (private slot): the job, the letter and the item slot come back
+            $fail += Invoke-Godot 'mods_courier_save' ($cf + @('--set=Characters[0].courierTest.city=Santiago@256', '--set=Characters[0].courierTest.type=gov@256') + $take + @('--call=Courier_Open()@1120', '--call=Courier_TestSave()@1200', '--call=AddDataToCurrent(0,0,40)@1400', '--call=Courier_TestLoad()@1600', '--dump=Characters[0].courier.opened@2600', '--dump=Characters[0].Items@2600', '--dump=Items[173].id@2600', '--shot-frame=2700')) 300 @('[mod] courier: test saved', '[mod] courier: job over: failed expired', 'opened = "1"', 'courier_letter = "1"', 'id = "courier_letter"') @('[errors]')
+            Remove-Item "$root\saves\courier_tmp.*" -ErrorAction SilentlyContinue
+            # 9. mod off: the tavern menu is the original one (answer 4 of "quest lines" = 'convoy'), no courier line at all
+            $env:SEADOGS_MODS = ''; $env:SEADOGS_NOMODS = '1'
+            $fail += Invoke-Godot 'mods_courier_off' @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--call=SetNationRelation2MainCharacter(1,0)@252', '--set=Characters[0].location.from_sea=Antigua_port@256', '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300', '--dialog=Ronald_Shorter@600', '--answer=1@700', '--answer=2@800', '--answer=4@900', '--shot-frame=1000') 200 @("answer 4 -> node 'convoy'") @('courier_offer', '[mod] courier')
+            $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODS = ''
+        }
+        $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = ''
+        # ---- mod yard_orders (mods/yard_orders/scenario.ps1.txt)
+                # mod yard_orders (docs: mods/yard_orders/README.md). The shipbuilder Esteban Castillo (Muelle_shipyard), node shipyard -> answer 5 "Є замовлення для мене?" (yo_start).
+                # Companion ships are put in by the mod's test helpers (YardOrd_TestShip / TestFlagship) on William Blaker, Marco Mora; the dialogs are driven for real (--dialog / --answer).
+                $yoN = 'Esteban+Castillo'
+                $yoPre = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@400', '--call=DoReloadCharacterToLocation(Muelle_shipyard,reload,reload1)@500', '--set=Characters[0].location.from_sea=Muelle_port@1250')
+                $yoOpen = @("--set=Characters[#$yoN].Dialog.CurrentNode=shipyard@1250", '--dialog=Esteban_Castillo@1300')
+                $env:SEADOGS_MODS = 'yard_orders'; $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODCFG = 'yard_orders.ForceShip=Frigate1;yard_orders.ForceNation=-1'
+                Remove-Item Env:SEADOGS_NOMODS -ErrorAction SilentlyContinue
+                # 1. offer -> accept -> a frigate (hull 100, guns intact) in the squadron -> pick -> handover: pay with hull + guns bonus 14 %, the crew goes to the flagship (18 -> 60), the captain becomes a passenger
+                $a = $yoPre + $yoOpen + @('--answer=5@1400', '--answer=1@1500', '--answer=1@1550', '--call=YardOrd_TestShip(William+Blaker,Frigate1,-1,100)@1600', '--call=YardOrd_TestShip(Marco+Mora,Sloop1,-1,100)@1605', '--call=SetCharacterGoods(#William+Blaker,5,40)@1610',
+                    "--set=Characters[#$yoN].Dialog.CurrentNode=shipyard@1650", '--dialog=Esteban_Castillo@1700', '--answer=5@1800', '--answer=1@1900', '--answer=1@2000', '--answer=1@2100', "--call=YardOrd_TestDump($yoN)@2200", '--shot-frame=2250')
+                $fail += Invoke-Godot 'yardord_deliver' $a 300 @('yard_orders: offer Frigate1 class 2', 'yard_orders: accepted Frigate1', 'yard_orders: delivered Frigate1 hull 100 hullfactor1000 1000 bonus1000 140 guns 1 pay ', 'moved_crew 42 goods_not_fitting 0', 'DUMP state cooldown', 'pchar.yo.npc - squadron [0:Blaze type 169 LuggerVML load 104 crew 60] [1:-] [2:Marco Mora', 'passengers 1')
+                # 2. refusals: only the flagship matches / right kind but wrong nation / same class but another kind / nothing suitable (order: a FRENCH Frigate1)
+                $env:SEADOGS_MODCFG = 'yard_orders.ForceShip=Frigate1;yard_orders.ForceNation=1'
+                $b = $yoPre + $yoOpen + @('--answer=5@1400', '--answer=1@1500', '--answer=1@1550', '--call=YardOrd_TestFlagship(Frigate1,1,100)@1600', '--call=YardOrd_TestShip(Marco+Mora,Corvette1,-1,100)@1605', '--call=YardOrd_TestShip(William+Blaker,Frigate1,2,100)@1610', "--set=Characters[#$yoN].Dialog.CurrentNode=shipyard@1650", '--dialog=Esteban_Castillo@1700',
+                    '--answer=5@1800', '--answer=1@1850', '--answer=1@1900', '--call=YardOrd_TestFlagship(Lugger1,-1,100)@1920', '--answer=5@1950', '--answer=1@2000', '--answer=1@2050', '--call=YardOrd_TestShip(William+Blaker,Sloop1,-1,100)@2070', '--answer=5@2100', '--answer=1@2150', '--answer=1@2200',
+                    '--call=YardOrd_TestShip(Marco+Mora,Sloop1,-1,100)@2220', '--answer=5@2250', '--answer=1@2300', '--answer=1@2350', '--call=YardOrd_TestShip(William+Blaker,Frigate1,1,100)@2370', '--answer=5@2400', '--answer=1@2450', '--shot-frame=2500')
+                $fail += Invoke-Godot 'yardord_refuse' $b 300 @('accepted Frigate1 nation 1', 'deliver refused, only the flagship matches', 'deliver refused, wrong nation', 'deliver refused, wrong kind (same class)', 'deliver refused, no matching ship') @('yard_orders: delivered')
+                # 3. time: the offer stays; accepted twice (node yo_accept again) changes nothing; 40 days pass -> expired, cooldown 5 days, a new offer after 6 days; cancel -> cooldown 2 days
+                $env:SEADOGS_MODCFG = 'yard_orders.ForceShip=Frigate1;yard_orders.ForceNation=-1'
+                $c = $yoPre + @("--set=Characters[#$yoN].Dialog.CurrentNode=shipyard@1250", '--dialog=Esteban_Castillo@1300', '--answer=5@1400', '--answer=2@1450', "--call=YardOrd_TestDump($yoN)@1460", '--answer=5@1500', '--answer=1@1550', '--answer=1@1600',
+                    "--set=Characters[#$yoN].Dialog.CurrentNode=yo_accept@1650", '--dialog=Esteban_Castillo@1700', '--answer=1@1800',
+                    '--call=AddDataToCurrent(0,0,40)@1850', "--set=Characters[#$yoN].Dialog.CurrentNode=shipyard@1860", '--dialog=Esteban_Castillo@1900', '--answer=5@2000', "--call=YardOrd_TestDump($yoN)@2040", '--answer=1@2050', '--answer=5@2100', '--answer=1@2150', '--call=AddDataToCurrent(0,0,6)@2170', '--answer=5@2200', '--answer=1@2250', '--answer=1@2300',
+                    "--set=Characters[#$yoN].Dialog.CurrentNode=shipyard@2350", '--dialog=Esteban_Castillo@2400', '--answer=5@2500', '--answer=2@2550', '--answer=1@2600', "--call=YardOrd_TestDump($yoN)@2640", '--shot-frame=2700')
+                $fail += Invoke-Godot 'yardord_time' $c 300 @('DUMP state offered', 'accept ignored, already active', 'yard_orders: expired Esteban Castillo', 'DUMP state cooldown ship Frigate1 class 2 nation -1 days 34 deadline 60259 nextDay 60270 today 60265', 'yard_orders: cancelled Esteban Castillo', 'pchar.yo.npc - squadron')
+                # 4. a ship with cargo that does not fit into the rest of the squadron: the first try ("I will unload first") hands nothing over, the second ("with the cargo") does: the surplus is lost, the rest of the crew / goods move
+                $d = $yoPre + $yoOpen + @('--answer=5@1400', '--answer=1@1500', '--answer=1@1550', '--call=YardOrd_TestShip(William+Blaker,Frigate1,-1,70)@1600', '--call=SetCharacterGoods(#William+Blaker,5,3000)@1610', '--call=SetCharacterGoods(#William+Blaker,8,500)@1611', "--set=Characters[#$yoN].Dialog.CurrentNode=shipyard@1650", '--dialog=Esteban_Castillo@1700',
+                    '--answer=5@1800', '--answer=1@1850', '--answer=1@1900', '--answer=2@1950', "--call=YardOrd_TestDump($yoN)@1960", '--answer=5@2000', '--answer=1@2050', '--answer=1@2100', '--answer=1@2150', "--call=YardOrd_TestDump($yoN)@2200", '--shot-frame=2250')
+                $fail += Invoke-Godot 'yardord_cargo' $d 300 @('[1:William Blaker type 128 Frigate1 load 1478 crew 370]', 'yard_orders: delivered Frigate1 hull 70 hullfactor1000 1000 bonus1000 60 guns 1', 'flagload 550 flagcap 550 flagcrew 60') @('goods_not_fitting 0')
+                # 5. the pay: hull from 50 % full, below it down to half at 0 %; hull >= 80 % +8 %, intact guns +6 %, a demanded nation +8 %; damaged / removed guns lose the guns bonus; the usual price is much lower
+                $env:SEADOGS_MODCFG = ''
+                $e = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@400', "--call=YardOrd_TestOrder($yoN,Frigate1,-1)@450")
+                $t = 500
+                foreach ($h in 100, 50, 25, 0) { $e += "--call=YardOrd_TestShip(William+Blaker,Frigate1,-1,$h)@$t"; $e += "--call=YardOrd_TestPay($yoN,William+Blaker)@$($t + 10)"; $t += 20 }
+                $e += @('--call=YardOrd_TestShip(William+Blaker,Frigate1,-1,85)@600', '--set=Characters[#William+Blaker].Ship.Cannons.Borts.cannonr.damages.c0=2@605', "--call=YardOrd_TestPay($yoN,William+Blaker)@610",
+                    "--call=YardOrd_TestOrder($yoN,Frigate1,1)@620", '--call=YardOrd_TestShip(Marco+Mora,Frigate1,1,100)@630', "--call=YardOrd_TestPay($yoN,Marco+Mora)@640", "--call=YardOrd_TestRandom($yoN,300)@700", '--call=YardOrd_TestKinds()@710', '--shot-frame=800')
+                $fail += Invoke-Godot 'yardord_pay' $e 200 @('hull 100 hullfactor1000 1000 bonus1000 140 guns 1', 'hull 50 hullfactor1000 1000 bonus1000 60 guns 1', 'hull 25 hullfactor1000 750 bonus1000 60', 'hull 0 hullfactor1000 500 bonus1000 60', 'hull 85 hullfactor1000 1000 bonus1000 80 guns 0', 'payinfo Marco Mora match 1 hull 100 hullfactor1000 1000 bonus1000 220 guns 1', 'yard_orders: random 300 class1:', 'withNation:', 'kinds quantity 172 by class 1:20 2:24 3:30 4:25 5:35 6:25 7:1')
+                # 6. save / load: the accepted order (NPC attributes + pchar.yo.npc) survives, the handover works after the load (the save yo_g is made in saves\ and removed)
+                $env:SEADOGS_MODCFG = 'yard_orders.ForceShip=Frigate1;yard_orders.ForceNation=-1'
+                $g = $yoPre + $yoOpen + @('--answer=5@1400', '--answer=1@1500', '--answer=1@1550', '--call=YardOrd_TestShip(William+Blaker,Frigate1,-1,100)@1600', '--save=yo_g@1650', "--set=Characters[#$yoN].yo.state=junk@1700", '--set=Characters[0].yo.npc=nobody@1701', "--call=YardOrd_TestDump($yoN)@1720", '--load=yo_g@1800', "--call=YardOrd_TestDump($yoN)@2200",
+                    "--set=Characters[#$yoN].Dialog.CurrentNode=shipyard@2250", '--dialog=Esteban_Castillo@2300', '--answer=5@2400', '--answer=1@2450', '--answer=1@2500', '--answer=1@2550', '--answer=1@2600', "--call=YardOrd_TestDump($yoN)@2700", '--shot-frame=2750')
+                $fail += Invoke-Godot 'yardord_saveload' $g 400 @('DUMP state junk', 'pchar.yo.npc nobody', 'DUMP state active ship Frigate1 class 2 nation -1 days 34 deadline 60259 today 60225', 'yard_orders: delivered Frigate1 hull 100', 'DUMP state cooldown')
+                Remove-Item "$root\saves\yo_g.*" -ErrorAction SilentlyContinue
+                # 7. the mod switched off: the shipyard dialog is the original one (answer 5 = exit, no patch, no yo_* node)
+                $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = '1'
+                $fail += Invoke-Godot 'yardord_off' ($yoPre + $yoOpen + @('--answer=5@1400', '--shot-frame=1450')) 200 @("answer 5 -> node 'exit'") @("node 'yo_start'", 'patched DIALOGS/Common_Shipyard.c')
+        $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = ''
+        # ---- mod tavern_duel (mods/tavern_duel/scenario.ps1.txt)
+        # Scenario for run_tests.ps1 (inside `if ($Sea) { ... }` next to the other mods_* scenarios; the lead integrates it). All off-screen through Invoke-Godot (-Hidden).
+        # Mod "tavern_duel": a sword duel in the street outside a tavern. Antigua tavern keeper Ronald_Shorter: 1 meeting, 2 quest lines, 3 duel, then 1/2/3 = stake level, 4 = honour; last 1 = "go".
+        $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODLOG = '1'; $env:SEADOGS_MODS = 'tavern_duel'; $env:SEADOGS_MODCFG = ''
+        $tdPre = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].location.from_sea=Antigua_port@256', '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300',
+                   '--call=SetNationRelation2MainCharacter(0,1)@320', '--set=Characters[0].money=5000@320')      # the test save is an enemy of England: make peace
+        $tdGo = @('--dialog=Ronald_Shorter@600', '--answer=1@700', '--answer=2@800', '--answer=3@900', '--answer=1@1000', '--answer=1@1100')      # level 1 (stake 100), accepted
+        $tdCommon = @('tavern duel: accepted, level 1, stake 100', 'tavern duel: the pistol is taken for the duel', 'tavern duel: spectators placed', 'tavern duel: the fight begins')
+        # the player wins: the opponent is hurt to the threshold, yields; spared: payout 200, +2 reputation, pistol back, cooldown 3 days
+        $fail += Invoke-Godot 'tduel_spare' ($tdPre + $tdGo + @('--call=TavDuel_Test_Hurt(1,1000)@1700', '--answer=1@1900', '--answer=1@2000', '--call=TavDuel_Test_Dump()@2200', '--shot-frame=2300')) 200 ($tdCommon + @('tavern duel: the opponent yields', 'the player won, spared the opponent, payout 200', 'tavern duel: the pistol is returned', "state '' money 5100 rep 52", 'gun Pistol1 cooldownLeft 3'))
+        # finish him off: -3 reputation, the corpse stays
+        $fail += Invoke-Godot 'tduel_finish' ($tdPre + $tdGo + @('--call=TavDuel_Test_Hurt(1,1000)@1700', '--answer=2@1900', '--answer=1@2000', '--call=TavDuel_Test_Dump()@2200', '--shot-frame=2300')) 200 @('the player won, finished the opponent, payout 200', "state '' money 5100 rep 47")
+        # the player is hurt to the threshold: loses the stake, wakes up in the tavern with 40 per cent of his hit points
+        $fail += Invoke-Godot 'tduel_lose' ($tdPre + $tdGo + @('--call=TavDuel_Test_Hurt(0,1000)@1700', '--answer=1@1900', '--call=TavDuel_Test_Dump()@2400', '--shot-frame=2500')) 200 @('tavern duel: the player is down', 'woke up in the tavern, stake 100 lost', "state '' money 4900 rep 50", 'loc Antigua_Tavern')
+        # the real AI fights an idle player (level 3, stake 2000): the player goes down at 15 per cent by sword blows alone (~5000 frames)
+        $fail += Invoke-Godot 'tduel_natural' ($tdPre + @('--dialog=Ronald_Shorter@600', '--answer=1@700', '--answer=2@800', '--answer=3@900', '--answer=3@1000', '--answer=1@1100', '--answer=1@5000', '--call=TavDuel_Test_Dump()@5500', '--shot-frame=5600')) 300 @('tavern duel: the player is down', 'stake 2000 lost', "state '' money 3000")
+        # the player flees to the port: stake lost, -2 reputation, pistol back
+        $fail += Invoke-Godot 'tduel_flee' ($tdPre + $tdGo + @('--call=DoReloadCharacterToLocation(Antigua_port,reload,reload4)@1700', '--call=TavDuel_Test_Dump()@2100', '--shot-frame=2200')) 200 @('tavern duel: the player fled, stake 100 lost', "state '' money 4900 rep 48", 'loc Antigua_port')
+        # the opponent is killed by a third party: the duel is void, the stake comes back
+        $fail += Invoke-Godot 'tduel_third' ($tdPre + $tdGo + @('--call=TavDuel_Test_KillOpp()@1700', '--call=TavDuel_Test_Dump()@2000', '--shot-frame=2100')) 200 @('void (opponent killed by a third party), stake returned', "state '' money 5000 rep 50")
+        # not enough gold (250 < 2000), the enemy of the town (no peace made), and the cooldown after a duel
+        $fail += Invoke-Godot 'tduel_gold' (@('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].location.from_sea=Antigua_port@256', '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300', '--call=SetNationRelation2MainCharacter(0,1)@320', '--set=Characters[0].money=250@320',
+                '--dialog=Ronald_Shorter@600', '--answer=1@700', '--answer=2@800', '--answer=3@900', '--answer=3@1000', '--shot-frame=1200')) 150 @('offer refused (not enough gold)') @('tavern duel: accepted')
+        $fail += Invoke-Godot 'tduel_enemy' @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].location.from_sea=Antigua_port@256', '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300',
+                '--dialog=Ronald_Shorter@600', '--answer=1@700', '--answer=2@800', '--answer=3@900', '--shot-frame=1000') 150 @('offer refused (enemy)')
+        $fail += Invoke-Godot 'tduel_cooldown' ($tdPre + $tdGo + @('--call=TavDuel_Test_Hurt(1,1000)@1700', '--answer=1@1900', '--answer=1@2000', '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@2300', '--dialog=Ronald_Shorter@2600', '--answer=2@2700', '--answer=3@2800', '--shot-frame=2900')) 200 @('offer refused (cooldown)')
+        # a patron: the drunk Habitue_Antigua_1 takes offence when refused a drink (ProvokePct 100) and challenges; the honour duel (answer 4) gives +3 +2 reputation
+        $env:SEADOGS_MODCFG = 'tavern_duel.ProvokePct=100'
+        $fail += Invoke-Godot 'tduel_patron' ($tdPre + @('--dialog=Habitue_Antigua_1@600', '--answer=1@700', '--answer=1@800', '--answer=3@900', '--answer=1@1000', '--call=TavDuel_Test_Hurt(1,1000)@1700', '--answer=1@1900', '--answer=1@2000', '--call=TavDuel_Test_Dump()@2200', '--shot-frame=2300')) 200 @("node 'tavduel_h_insult'", "node 'tavduel_pick3'", 'payout 4000', "money 7000 rep 52")
+        $env:SEADOGS_MODCFG = 'tavern_duel.ProvokePct=0'
+        $fail += Invoke-Godot 'tduel_honour' ($tdPre + @('--dialog=Habitue_Antigua_1@600', '--answer=3@700', '--answer=4@800', '--answer=1@900', '--call=TavDuel_Test_Hurt(1,1000)@1700', '--answer=1@1900', '--answer=1@2000', '--call=TavDuel_Test_Dump()@2200', '--shot-frame=2300')) 200 @('accepted, level 4, stake 0', "money 5000 rep 55")
+        # the mod switched off: the keeper's answer 3 is the original officer question, nothing of the duel
+        $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = '1'
+        $fail += Invoke-Godot 'tduel_off' @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].location.from_sea=Antigua_port@256', '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300',
+                '--dialog=Ronald_Shorter@600', '--answer=1@700', '--answer=2@800', '--answer=3@900', '--shot-frame=1000') 150 @("answer 3 -> node 'OfficerHire_1'") @('tavduel', 'tavern duel')
+        $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = ''
+        # ---- mod multi_convoy (mods/multi_convoy/scenario.ps1.txt)
+        # STATUS OF THE EXPECTATIONS: scenario 'mods_convoy_arrive' was run verbatim (log substrings and money checked, the money value depends on the fixed random seed of QC_port:
+        # if the offer text changes, re-read it from the log). The other scenarios use the same hooks that were run one by one during development (dialog answers, MC_* helpers,
+        # --call=..., SEADOGS_MODCFG), but the exact call forms of the ShpDead/WaitDate simulation lines and the dump texts were NOT re-run in this exact form: confirm on the first run.
+        # Scenarios of the mod multi_convoy for run_tests.ps1 (style of the mods_* scenarios; paste inside the -Sea block, after the other mods_* runs).
+        # All runs: from the quicksave (QC_port) the hero is moved to the Antigua tavern (the nation relation to England is set to friend: the test hero is a pirate),
+        # the keeper's dialog: answer 1 = meeting, 2 = "quest lines", 5 = the new answer "Чи не знаєш купців, які пливуть групою..." (the mod puts it after the original "work" answer; mod off: only 4 answers).
+        # Test helpers of the mod: MC_MakeOffer(#npc) + MC_Accept() start a convoy without the dialog; MC_TestSave(name) / MC_TestLoad(name) save / load under an own name (never touch quicksave).
+        $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODLOG = '1'; $env:SEADOGS_MODS = 'multi_convoy'; $env:SEADOGS_MODCFG = ''
+        $cb0 = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--call=SetNationRelation2MainCharacter(0,0)@250', '--set=Characters[0].location.from_sea=Antigua_port@256')
+        $cb1 = @('--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300', '--dialog=Ronald_Shorter@600', '--answer=1@700', '--answer=2@800', '--answer=5@900')
+        # the same without the dialog (QC_port): the group is made by the script functions the dialog calls, the destination port is fixed to Oxbay_port
+        $cs = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=SetNationRelation2MainCharacter(0,0)@302', '--call=MC_MakeOffer(#Ronald+Shorter)@310', '--call=MC_Accept()@311', '--set=Characters[0].MultiConvoy.port=Oxbay_port@312')
+        $csea = @('--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450', '--sail=+1@700', '--sail=+1@705')
+
+        # 1. the offer through the real dialog: group of 2-3, accepted, they stand in the squadron (3 companions), flag of the original convoy set, deadline and pay in the state
+        $fail += Invoke-Godot 'mods_convoy_offer' ($cb0 + $cb1 + @('--answer=1@1000', '--answer=1@1100', '--dump=Characters[0].MultiConvoy@1300', '--dump=Characters[0].Fellows.Companions@1300', '--dump=Characters[0].quest.generate_convoy_quest_progress@1300', '--shot-frame=1350')) 300 @("answer 5 -> node 'mc_offer'", '[mod] mc_offer code 0', '[mod] offer: ', " merchants to ", "answer 1 -> node 'mc_accept'", '[mod] accepted: ', 'idx = "1299"', 'id = "mc_trader_1"', 'state = "go"', 'generate_convoy_quest_progress = "begin"') @('[mod] mc_offer code 1', '[mod] mc_offer code 2')
+        # 2. refusal: nothing is left (state, merchant character, companions, flag)
+        $fail += Invoke-Godot 'mods_convoy_refuse' ($cb0 + $cb1 + @('--answer=2@1000', '--dump=Characters[0].MultiConvoy@1200', '--dump=Characters[1299].id@1200', '--dump=Characters[0].Fellows@1200', '--dump=Characters[0].quest.generate_convoy_quest_progress@1200', '--shot-frame=1300')) 300 @("answer 2 -> node 'mc_refuse'", 'MultiConvoy: no such attribute', 'id = ""', 'generate_convoy_quest_progress: no such attribute')
+        # 3. the squadron limit (4 with the flagship; the merchants are companions like the original single convoy's): two other companions -> refused (code 2); one -> exactly 2 merchants, squadron 4
+        $fail += Invoke-Godot 'mods_convoy_full' ($cb0 + @('--call=SetCompanionIndex(#Blaze,-1,1)@251', '--call=SetCompanionIndex(#Blaze,-1,2)@252') + $cb1 + @('--shot-frame=1000')) 300 @('[mod] mc_offer code 2') @('[mod] offer: ')
+        $fail += Invoke-Godot 'mods_convoy_two' ($cb0 + @('--call=SetCompanionIndex(#Blaze,-1,1)@251') + $cb1 + @('--answer=1@1000', '--dump=Characters[0].MultiConvoy.count@1200', '--shot-frame=1300')) 300 @('[mod] offer: 2 merchants', 'squadron 4', 'count = "2"')
+        # 4. a second order while one is active is refused (code 1), the state stays; the ORIGINAL single convoy (answer 4, node 'convoy') still works with the mod on
+        $fail += Invoke-Godot 'mods_convoy_second' ($cb0 + $cb1 + @('--answer=1@1000', '--answer=1@1100', '--call=LAi_SetStayType(#Ronald+Shorter)@1850', '--dialog=Ronald_Shorter@1900', '--answer=2@2000', '--answer=5@2100', '--dump=Characters[0].MultiConvoy.count@2300', '--shot-frame=2400')) 300 @('[mod] mc_offer code 0', '[mod] mc_offer code 1', 'count = ')
+        # 5. arrival: both reach the port -> paid (+bonus), companions removed, state and flag cleared, the merchant slots are free again
+        $fail += Invoke-Godot 'mods_convoy_arrive' ($cs + @('--call=DoReloadCharacterToLocation(Oxbay_port,reload,reload1)@500', '--dump=Characters[0].Money@900', '--dump=Characters[0].MultiConvoy@900', '--dump=Characters[1299].id@900', '--dump=Characters[0].quest.generate_convoy_quest_progress@900', '--shot-frame=1000')) 300 @('[mod] arrived 2 of 2', '(bonus 500)', '[mod] finished: arrived 2/2', 'money = "102500"', 'MultiConvoy: no such attribute', 'generate_convoy_quest_progress = ""')
+        # 6. one merchant sunk (the script event ShpDead), then a WRONG port (nothing happens, the job stays active), then the right one: pay for one only, no bonus
+        $fail += Invoke-Godot 'mods_convoy_partial' ($cs + @('--call=Event(ShpDead,l,1299)@400', '--dump=Characters[0].MultiConvoy.m1.state@410', '--call=DoReloadCharacterToLocation(Antigua_port,reload,reload1)@500', '--dump=Characters[0].MultiConvoy.active@900', '--call=DoReloadCharacterToLocation(Oxbay_port,reload,reload1)@1000', '--dump=Characters[0].Money@1500', '--shot-frame=1600')) 300 @('[mod] merchant 1 out: dead, 1 of 2 left', 'state = "dead"', 'active = "1"', '[mod] arrived 1 of 2', '(bonus 0)') @('[mod] arrived 2 of 2')
+        # 7. timeout (31 days pass): reputation -10, the merchants disperse, everything cleared
+        $fail += Invoke-Godot 'mods_convoy_timeout' ($cs + @('--call=WaitDate(x,0,0,31,0,0)@500', '--dump=Characters[0].MultiConvoy@900', '--dump=Characters[0].reputation@900', '--dump=Characters[0].quest.generate_convoy_quest_progress@900', '--shot-frame=1000')) 300 @('[mod] finished: timeout', 'MultiConvoy: no such attribute', 'generate_convoy_quest_progress = ""')
+        # 8. the flagship sinks -> the job ends; a merchant that left the squadron (turned hostile after our fire = no longer a companion) and then the last one sunk -> all lost, reputation -10 (2 x -5)
+        $fail += Invoke-Godot 'mods_convoy_flagship' ($cs + @('--call=Event(ShpDead,l,0)@400', '--dump=Characters[0].MultiConvoy@450', '--shot-frame=500')) 300 @('[mod] finished: flagship sunk', 'MultiConvoy: no such attribute')
+        $fail += Invoke-Godot 'mods_convoy_alllost' ($cs + @('--call=RemoveCharacterCompanion(#Blaze,#mc_trader_1)@400', '--call=MC_CheckGroup()@410', '--call=Event(ShpDead,l,1298)@430', '--dump=Characters[0].reputation@450', '--shot-frame=500')) 300 @('[mod] merchant 1 out: left, 1 of 2 left', '[mod] merchant 2 out: dead, 0 of 2 left', '[mod] finished: all lost')
+        # 9. save / load of the job (own save name; event handlers of the mod survive the load): after the load the arrival still pays
+        $fail += Invoke-Godot 'mods_convoy_saveload' ($cs + @('--call=MC_TestSave(mc_test1)@400', '--call=MC_TestLoad(mc_test1)@500', '--dump=Characters[0].MultiConvoy.active@1500', '--dump=Characters[0].Fellows.Companions@1500', '--call=DoReloadCharacterToLocation(Oxbay_port,reload,reload1)@1600', '--dump=Characters[0].Money@2200', '--shot-frame=2300')) 400 @('active = "1"', '[mod] arrived 2 of 2', 'money = "102500"')
+        Remove-Item "$root\saves\mc_test1.*" -ErrorAction SilentlyContinue
+        # 10. at sea (engine module ConvoyEscort): the merchants FOLLOW the flagship; a very short abandon limit (60 m, 4 s) loses them: "lost", group released, all lost -> finished
+        $env:SEADOGS_MODCFG = 'multi_convoy.AbandonDistance=60;multi_convoy.AbandonSeconds=4'
+        $fail += Invoke-Godot 'mods_convoy_abandon' ($cs + $csea + @('--shot-frame=2600')) 300 @('[mods] engine module ConvoyEscort started for mod multi_convoy', '[mod:multi_convoy] escort: 2 merchant(s) follow the flagship', '[mod] merchant 2 out: lost', '[mod] merchant 1 out: lost, 0 of 2 left', '[mod] finished: all lost')
+        $env:SEADOGS_MODCFG = ''
+        # 11. at sea the real ShipDead (a merchant is sunk): message, state; the flagship keeps going. And the follow check: positions of the flagship and a merchant change (dump twice)
+        $fail += Invoke-Godot 'mods_convoy_sea' ($cs + $csea + @('--dump=Characters[1299].Ship.Pos@2500', '--dump=Characters[1299].Ship.Pos@3500', '--call=ShipDead(1299,1,0)@3600', '--dump=Characters[0].MultiConvoy.m1.state@3800', '--shot-frame=3900')) 400 @('[mod:multi_convoy] escort: 2 merchant(s) follow the flagship', '[mod] merchant 1 out: dead, 1 of 2 left', 'state = "dead"')
+        # 12. hunters: the group size counts (chance = HunterBase + HunterPerShip * N, forced 100 here): the original TraderHunterOnMap sends as many hunters as the squadron has ships (3)
+        $env:SEADOGS_MODCFG = 'multi_convoy.HunterBase=100'
+        $fail += Invoke-Godot 'mods_convoy_hunters' ($cs + @('--dump=QuestMapEncounters[0]@400', '--dump=Characters[#pirate+for+abordage+03].id@400', '--shot-frame=450')) 300 @('[mod] hunters sent', 'ID = "TraderHunter"', 'id = "pirate for abordage 03"')
+        $env:SEADOGS_MODCFG = ''
+        # 13. the hero's own notes (dialog Blaze, node TalkSelf_1, answer 1 "Сопровождение купца") tell the group status (a patch of blaze_dialog.c)
+        $fail += Invoke-Godot 'mods_convoy_status' ($cs + @('--set=Characters[0].Dialog.CurrentNode=TalkSelf_1@400', '--dialog=Blaze@410', '--answer=1@600', '--shot-frame=800')) 300 @("answer 1 -> node 'TalkSelf_convoy_quest'")
+        # 14. mod OFF: the tavern keeper has the original 4 answers only (no 'mc_offer'), nothing of the mod is loaded
+        $env:SEADOGS_MODS = ''; $env:SEADOGS_NOMODS = '1'
+        $fail += Invoke-Godot 'mods_convoy_off' ($cb0 + $cb1 + @('--shot-frame=1000')) 300 @("answer 2 -> node 'quest lines'") @("node 'mc_offer'", 'multi_convoy: ready', 'patched DIALOGS/Common_Tavern.c: multi_convoy')
+        $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = '1'
+        $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = ''
         $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = '1'
     }
 }
