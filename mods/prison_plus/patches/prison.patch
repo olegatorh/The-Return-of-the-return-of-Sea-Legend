@@ -1,0 +1,141 @@
+@@ note: Prison plus: hooks into the original jail (quests_reaction.c: arrest and the cell loop, blaze_dialog.c: the cell dialog, Common_church.c: the chaplain, CharacterUtilite.c: the daily update).
+
+@@ file: QUESTS/quests_reaction.c
+@@ note: the money stays with the hero (the commandant may steal it later in the mod)
+@@ find:
+pchar.ship.type = SHIP_NOTUSED;
+pchar.money = 0;
+@@ replace:
+			pchar.ship.type = SHIP_NOTUSED;
+@@ find: pchar.GenQuest.PrisonDay = 0;
+@@ insert-after:
+			PP_Arrest();
+@@ find: pchar.Dialog.CurrentNode = "GenPrison_Main";
+@@ replace:
+            pchar.Dialog.CurrentNode = PP_CellNode();
+
+@@ file: DIALOGS/blaze_dialog.c
+@@ find: case "GenPrison_Main":
+@@ insert-before:
+	case "PP_Cell":
+		PP_CellNodeBuild();
+	break;
+	case "PP_Wait":
+		DialogExit();
+		NextDiag.CurrentNode = NextDiag.TempNode;
+		PP_DayPass();
+	break;
+	case "PP_Bars":
+		DialogExit();
+		NextDiag.CurrentNode = NextDiag.TempNode;
+		PP_BarsTry();
+		PP_DayPass();
+	break;
+	case "PP_Shout":
+		if (PP_ShoutChaplain())
+		{
+			Dialog.Text = "Кроки в коридорі... Хтось іде.";
+			Link.l1 = "Чекаємо.";
+			Link.l1.go = "Exit";
+			AddDialogExitQuest("Prison_Cell_Monk");
+		}
+		else
+		{
+			Dialog.Text = "Ніхто не відгукнувся. Тільки голос охрип.";
+			Link.l1 = "Ну що ж.";
+			Link.l1.go = "PP_Cell";
+		}
+	break;
+	case "PP_Bribe":
+		DialogExit();
+		NextDiag.CurrentNode = NextDiag.TempNode;
+		PP_BribeTry();
+		DoQuestCheckDelay("Prison_Cell_StartTalk", 3.0);
+	break;
+	case "PP_Food":
+		DialogExit();
+		NextDiag.CurrentNode = NextDiag.TempNode;
+		PP_FoodBuy();
+		DoQuestCheckDelay("Prison_Cell_StartTalk", 3.0);
+	break;
+	case "PP_Letter":
+		PP_LetterBuild("PP_Letter");
+	break;
+	case "PP_LetterCrew":
+		PP_LetterBuild("PP_LetterCrew");
+	break;
+	case "PP_LSend_guard":
+		DialogExit();
+		NextDiag.CurrentNode = NextDiag.TempNode;
+		PP_LetterSend("guard");
+		DoQuestCheckDelay("Prison_Cell_StartTalk", 3.0);
+	break;
+	case "PP_LSend_bay":
+		DialogExit();
+		NextDiag.CurrentNode = NextDiag.TempNode;
+		PP_LetterSend("bay");
+		DoQuestCheckDelay("Prison_Cell_StartTalk", 3.0);
+	break;
+	case "PP_LSend_sell":
+		DialogExit();
+		NextDiag.CurrentNode = NextDiag.TempNode;
+		PP_LetterSend("sell");
+		DoQuestCheckDelay("Prison_Cell_StartTalk", 3.0);
+	break;
+	case "PP_LSend_off":
+		DialogExit();
+		NextDiag.CurrentNode = NextDiag.TempNode;
+		PP_LetterSend("off");
+		DoQuestCheckDelay("Prison_Cell_StartTalk", 3.0);
+	break;
+	case "PP_Court":
+		PP_CourtBuild();
+	break;
+	case "PP_CourtDelay":
+		DialogExit();
+		NextDiag.CurrentNode = NextDiag.TempNode;
+		PP_CourtDelay();
+	break;
+	case "PP_CourtPay":
+		DialogExit();
+		NextDiag.CurrentNode = NextDiag.TempNode;
+		PP_CourtPay();
+	break;
+	case "PP_Exec":
+		DialogExit();
+		NextDiag.CurrentNode = NextDiag.TempNode;
+		PP_Exec();
+	break;
+	case "PP_Out":
+		PP_OutBuild();
+	break;
+	case "PP_Escape":
+		DialogExit();
+		NextDiag.CurrentNode = NextDiag.TempNode;
+		PP_EscapeStart();
+	break;
+
+@@ file: DIALOGS/Common_church.c
+@@ find: case "Prison_Cell":
+@@ insert-after:
+            PP_ChapNote(0);
+@@ find: case "Prison_Cell_Talk":
+@@ insert-after:
+			PP_ChapNote(1);
+@@ find: case "Prison_Cell_Talk_2":
+@@ insert-after:
+			PP_ChapNote(2);
+@@ find: case "Prison_Cell_None":
+@@ insert-after:
+			PP_ChapNote(0);
+@@ find:
+sld = &Characters[sti(PChar.GenQuest.ToPrisonCmdIdx)];
+DeathExecutionStart(Pchar, sti(sld.nation));
+@@ replace:
+   			sld = &Characters[sti(PChar.GenQuest.ToPrisonCmdIdx)];
+			if (PP_ChaplainExec(sti(sld.nation))) { DeathExecutionStart(Pchar, sti(sld.nation)); }
+
+@@ file: Characters/CharacterUtilite.c
+@@ find: SetNewDayHealth(); // здоровье за день
+@@ insert-after:
+    PP_DailyRecover();
