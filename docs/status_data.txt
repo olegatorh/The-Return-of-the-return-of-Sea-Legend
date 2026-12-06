@@ -91,7 +91,6 @@ Entity class | SINKEFFECT | PORT | 70 | V | 25 foam grids (explos.tga, HeightF f
 Entity class | PEOPLE_ON_SHIP | APPROX | 65 | V | walk graphs from AI_MESSAGE_ADD_SHIP (types 1-3 guns, 4-6 rigging checked against sailors.cpp), crew size, POS.Mode, isNight; targeted walks, climbing the vants with crawl / crawl_down, mast fall (77500) closes the rigging near the mast and the men aloft jump overboard; Fearless (type 0) has no walk case in shipWalk.c (original defect); no reload bookkeeping per fired bort (game/SeaSailors.cs)
 Entity class | SeaLocatorShow | STUB | 0 | E |
 Entity class | TELESCOPE | APPROX | 75 | V | SeaTelescope.cs: MSG_TELESCOPE_REQUEST (toggle), SET_TYPE, TelescopeActive at once, SetTelescopeInfo / ReleaseTelescopeInfo with the activation / update times; target = ship or fort nearest the view axis within its size, 4 km
-Entity class | Sharks | MISSING | 0 | E |
 Entity class | Seafoam | PORT | 70 | V | hull foam strips (TCarcass, seafoam_2.tga, waterline profile from the hull mesh) + bow particles seafoam/seafoam2 (+seafoam_front in a storm); MSG_SHIP_DELETE stops a ship; no ship_bow sound
 Entity class | TMPTELEPORT | STUB | 0 | E |
 Entity class | FINDFILESINTODIRECTORY | PORT | 80 | E |
