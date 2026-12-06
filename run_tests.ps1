@@ -838,6 +838,30 @@ if ($Quests) {
             $gv += @("--dump=Characters[0].money@$($fr + 200)", "--dump=Characters[0].quest.gambling_with_girl@$($fr + 200)", "--dump=Characters[0].QuestInfo.gambled_girl@$($fr + 200)", "--shot-frame=$($fr + 300)")
             $fail += Invoke-Godot "q_side_girl_end_$($v[0])" $gv 200 @("node '$($v[5])'", "money = `"$($v[4])`"", 'gambling_with_girl = "done"')
         }
+        # side quest ANIMISTS, Muelle shore (the first letter for Padre Domingues): the hero arrives from the sea, three mystery men meet him; fight = kill all three (group check -> amulet, record 10);
+        #   give = hand over the letter (state letter_to_domingues_opened, +1000, record 11)
+        foreach ($v in @(@('fight', @(1, 1)), @('give', @(2, 2, 1)))) {
+            $am = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].quest.ANIMISTS=letter_to_domingues@256', '--set=Characters[0].money=1000@256', '--call=QuestComplete(to_muelle_for_letter)@260')
+            $fr = 1000; foreach ($ans in $v[1]) { $am += "--answer=$ans@$fr"; $fr += 120 }
+            if ($v[0] -eq 'fight') { $fr += 200; foreach ($k in 1..3) { $am += "--call=LAi_KillCharacter(#Mystery_Man_0$k)@$fr" } ; $fr += 200 }
+            $am += @("--dump=Characters[0].quest.ANIMISTS@$($fr + 100)", "--dump=Characters[0].money@$($fr + 100)", "--dump=Characters[0].QuestInfo.animists@$($fr + 100)", "--dump=Characters[0].location@$($fr + 100)", "--shot-frame=$($fr + 200)")
+            $fail += Invoke-Godot "q_side_anim_shore_$($v[0])" $am 200 $(if ($v[0] -eq 'fight') { @('Muelle_shore', 'QuestComplete(kill_all_animists_in_muelle_shore)') } else { @('letter_to_domingues_opened', 'money = "2000"') })
+        }
+        # ANIMISTS, the fight in the church of Redmond (three mystery men + father Gareth; the group check ends it, Bernard speaks): all killed -> state kill_all_ANIMISTS_in_church; the priest's talk (record 23, Masse is alive: first_time_Masse)
+        $ac = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--call=LAi_SetImmortal(#Blaze,1)@251', '--set=Characters[0].quest.ANIMISTS=before_knight@256', '--call=DoReloadCharacterToLocation(Redmond_church,reload,reload1)@300', '--call=QuestComplete(fight_with_animists_in_church)@500')
+        foreach ($k in @('#Mystery_Man_01', '#Mystery_Man_02', '#Mystery_Man_03')) { $ac += "--call=LAi_KillCharacter($k)@800" }
+        # father Gareth is the fourth member of the group; killing him with the test hook unloads the church a few seconds later (open, docs/QUEST_LINES.md), so the end of the fight is called directly
+        $ac += '--call=QuestComplete(kill_all_ANIMISTS_in_church_complete)@850'
+        $fr = 1100; foreach ($ans in @(2, 3, 1, 1, 1, 1, 1)) { $ac += "--answer=$ans@$fr"; $fr += 150 }      # church menu: greeting 2, "a matter" 3, "quest lines" 1, then the story nodes
+        $ac += @("--dump=Characters[0].quest.ANIMISTS@$($fr + 100)", "--dump=Characters[0].QuestInfo.animists@$($fr + 100)", "--shot-frame=$($fr + 200)")
+        # the same talk without the fight (state injected): is the dialog itself fine?
+        $at = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].quest.ANIMISTS=kill_all_ANIMISTS_in_church@256', '--call=DoReloadCharacterToLocation(Redmond_church,reload,reload1)@300', '--dialog=Father_Bernard@600')
+        $fr = 700; foreach ($ans in @(2, 3, 1, 1, 1, 1, 1)) { $at += "--answer=$ans@$fr"; $fr += 150 }
+        $at += @("--dump=Characters[0].quest.ANIMISTS@$($fr + 100)", "--shot-frame=$($fr + 200)")
+        $fail += Invoke-Godot 'q_side_anim_church_talk' $at 200 @("node 'kill_all_ANIMISTS_in_church_3'", 'ANIMISTS = "first_time_Masse"')
+        $env:SEADOGS_NOLIGHTSET = '1'      # the hour change (10:00) re-enters the location and would cut the dialog
+        $fail += Invoke-Godot 'q_side_anim_church' $ac 200 @('QuestComplete(fight_with_animists_in_church)', "node 'kill_all_ANIMISTS_in_church_3'", 'ANIMISTS = "first_time_Masse"')
+        Remove-Item Env:\SEADOGS_NOLIGHTSET -ErrorAction SilentlyContinue
         # English line 7 (seven treasures): Step_7_1 -> Step_7_3 (GenQuestBox of the caves) -> the box of Antigua_Cave opens (OpenBox, itemsbox.ini) -> the gold is handed over (Step_7_4..7_6) -> 70000, quest 8
         $eng7 = @'
 --ctl=Quick_Load@200
