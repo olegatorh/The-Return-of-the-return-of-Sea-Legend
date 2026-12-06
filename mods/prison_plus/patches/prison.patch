@@ -14,6 +14,15 @@ pchar.money = 0;
 @@ replace:
             pchar.Dialog.CurrentNode = PP_CellNode();
 
+@@ find: case "Hunters_GoToPrison":
+@@ insert-before:
+        case "PP_BayArrive":
+            PP_BayArrive();
+        break;
+        case "PP_RevengeDone":
+            PP_RevengeDone();
+        break;
+
 @@ file: DIALOGS/blaze_dialog.c
 @@ find: case "GenPrison_Main":
 @@ insert-before:

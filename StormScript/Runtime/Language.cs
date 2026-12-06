@@ -45,8 +45,24 @@ public sealed class LanguageService
         }
         string ov = Path.Combine(overlayRoot, "texts", file);
         if (File.Exists(ov)) Parse(File.ReadAllText(ov, new UTF8Encoding(false)), file, d);
+        // the texts of mods: mods/<id>/texts/<file> (UTF-8, the same format); the keys of a mod that is off are never asked for
+        foreach (var mt in ModTextFiles(file)) Parse(File.ReadAllText(mt, new UTF8Encoding(false)), file, d);
         cache[file] = d;
         return d;
+    }
+
+    /// <summary>The files mods/&lt;id&gt;/texts/&lt;file&gt; of all mods (folders starting with '_' or '.' are skipped), in the order of the folder names. The folder is SEADOGS_MODSDIR or the "mods" folder beside "lang".</summary>
+    IEnumerable<string> ModTextFiles(string file)
+    {
+        string root = Environment.GetEnvironmentVariable("SEADOGS_MODSDIR") is { Length: > 0 } md ? Path.GetFullPath(md) : Path.GetFullPath(Path.Combine(overlayRoot, "..", "..", "mods"));
+        if (!Directory.Exists(root)) yield break;
+        foreach (var dir in Directory.GetDirectories(root).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+        {
+            string name = Path.GetFileName(dir);
+            if (name.StartsWith('_') || name.StartsWith('.')) continue;
+            string p = Path.Combine(dir, "texts", file);
+            if (File.Exists(p)) yield return p;
+        }
     }
 
     /// <summary>Quest file format: "#QUEST id" + title line, then any number of "#TEXT key" + body lines. Keys: id_title, id_key.</summary>

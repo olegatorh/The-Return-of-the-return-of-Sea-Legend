@@ -38,6 +38,22 @@ void PP_Msg(string text)
 	Log_SetStringToLog(text);
 }
 
+// the quest book (texts: mods/prison_plus/texts/QuestBook.txt): a record with up to two parameters (tags #sName# of the text)
+void PP_Rec(string quest, string id, string p1, string v1, string p2, string v2)
+{
+	ref pc = GetMainCharacter();
+	string tmp = AddQuestTemplate(quest, id);
+	if (p1 != "") pc.QuestInfo.(quest).(id).(tmp).(p1) = v1;
+	if (p2 != "") pc.QuestInfo.(quest).(id).(tmp).(p2) = v2;
+}
+
+string PP_LocLabel(string loc)
+{
+	int i = FindLocation(loc);
+	if (i < 0) return loc;
+	return locations[i].id.label;
+}
+
 bool PP_On()
 {
 	return CheckAttribute(GetMainCharacter(), "PP.on");
@@ -96,6 +112,7 @@ void PP_Arrest()
 	int hunter = ChangeCharacterHunterScore(pc, NationShortName(nat) + "hunter", 0);
 	int guilt = PP_Guilt(nat);
 	int morale = 50;
+	string city;
 	DeleteAttribute(pc, "PP");
 	pc.PP.on = 1;
 	pc.PP.nation = nat;
@@ -112,6 +129,9 @@ void PP_Arrest()
 	if (CheckAttribute(pc, "TmpRememberShip.Crew.Morale")) morale = sti(pc.TmpRememberShip.Crew.Morale);
 	pc.PP.morale0 = morale;
 	pc.PP.cell = pc.location;
+	city = "";
+	if (CheckAttribute(cmd, "city")) city = GetCityName(cmd.city);
+	PP_Rec("PP_Jail", "arrest", "City", city, "Days", "" + pc.PP.term);
 	Mod_Log("arrest: nation " + nat + ", guilt " + guilt + ", term " + pc.PP.term + " days, money " + pc.money);
 	// the original loop is replaced by PP_Cell: the days of the term are counted here
 	pc.GenQuest.PrisonDay = 0;
@@ -136,8 +156,9 @@ void PP_CellNodeBuild()
 	int food = PP_FoodPrice();
 	if (CheckAttribute(pc, "PP.msg")) t = pc.PP.msg + " ";
 	DeleteAttribute(pc, "PP.msg");
-	if (day == 0)
+	if (day == 0 && !CheckAttribute(pc, "PP.intro"))
 	{
+		pc.PP.intro = 1;
 		t = t + "Ось я й " + GetSexPhrase("доскакався", "доскакалась") + "... Камера на кілька тижнів, і виходу немає. Треба щось придумати. ";
 	}
 	else
@@ -329,13 +350,14 @@ void PP_Theft(int day)
 	if (day < PP_Cfg("TheftFromDay", 3)) return;
 	p = PP_Cfg("TheftBase", 4) + PP_Cfg("TheftStep", 2) * (day - PP_Cfg("TheftFromDay", 3));
 	if (CheckAttribute(pc, "PP.guarded")) p = p / 2;
-	if (p > 60) p = 60;
+	if (p > PP_Cfg("TheftMax", 60)) p = PP_Cfg("TheftMax", 60);
 	if (rand(99) < p)
 	{
 		pc.PP.stolen = 1;
 		pc.PP.stolenSum = sti(pc.money);
 		pc.money = 0;
 		PP_Msg("Вранці я виявив" + GetSexPhrase("", "ла") + ": кишені порожні, комендант забрав усі мої гроші.");
+		AddQuestRecord("PP_Jail", "theft");
 		Mod_Log("theft on day " + day);
 	}
 }
@@ -438,6 +460,7 @@ void PP_Mutiny()
 	pc.PP.stolenName = pc.TmpRememberShip.Name;
 	pc.PP.stolenCrew = pc.TmpRememberShip.Crew.Quantity;
 	DeleteAttribute(pc, "TmpRememberShip");
+	PP_Rec("PP_Jail", "mutiny", "Ship", pc.PP.stolenName, "", "");
 	PP_Msg("До мене дійшла звістка: команда збунтувалась, вкрала корабель " + pc.PP.stolenName + " й зникла.");
 	Mod_Log("mutiny: ship stolen");
 }
@@ -529,7 +552,7 @@ bool PP_ChaplainExec(int nat)
 // "shout": the chaplain comes with a chance, otherwise nobody answers
 bool PP_ShoutChaplain()
 {
-	if (rand(2) == 1) return true;
+	if (rand(99) < PP_Cfg("ChaplainChance", 33)) return true;
 	return false;
 }
 
@@ -592,6 +615,11 @@ void PP_LetterSend(string kind)
 	if (fee > 0) AddMoneyToCharacter(pc, -fee);
 	pc.PP.letter.kind = kind;
 	pc.PP.letter.due = sti(pc.GenQuest.PrisonDay) + d;
+	if (!CheckAttribute(pc, "PP.letterRec"))
+	{
+		pc.PP.letterRec = 1;
+		AddQuestRecord("PP_Jail", "letter");
+	}
 	PP_Msg("Лист віддано, відповідь чекати днів зо " + d + ".");
 	Mod_Log("letter " + kind + " due in " + d);
 }
@@ -685,6 +713,7 @@ void PP_LetterReply(string kind)
 		PP_CargoSellAll();
 		AddMoneyToCharacter(pc, sum);
 		PP_Msg("Команда продала припаси й передала мені " + sum + " монет через охоронця.");
+		Mod_Log("letter reply: sell " + sum);
 		return;
 	}
 }
@@ -707,6 +736,11 @@ void PP_CourtBuild()
 	int n = 1;
 	pc.PP.guilt = guilt;
 	pc.PP.ransom = r;
+	if (!CheckAttribute(pc, "PP.courtRec"))
+	{
+		pc.PP.courtRec = 1;
+		PP_Rec("PP_Jail", "court", "Sum", "" + r, "", "");
+	}
 	if (guilt >= PP_Cfg("ExecGuilt", 600))
 	{
 		PP_Say(t + "Суд визнав мою провину настільки тяжкою, що милості не буде. Вирок: розстріл.");
@@ -756,8 +790,8 @@ void PP_Exec()
 {
 	ref pc = GetMainCharacter();
 	ref cmd = &Characters[sti(pc.PP.cmd)];
-	Pchar.GenQuest.Death_Execution_location = cmd.from_sea;
-	DeathExecutionStart(Pchar, sti(cmd.nation));
+	pc.GenQuest.Death_Execution_location = cmd.from_sea;
+	DeathExecutionStart(pc, sti(cmd.nation));
 }
 
 // the original RestoreTempRemoveParam makes the target aref before it deletes the attribute (the port keeps a dead reference): the same, in the safe order
@@ -793,8 +827,7 @@ void PP_Release(string how)
 	if (sti(pc.PP.shipLost) == 0) PP_Restore("Ship");
 	PP_Restore("items");
 	DeleteAttribute(pc, "TmpRemembermoney");
-	DeleteAttribute(pc, "Fellows.Old.Officers");
-	// the officers who left are not restored: their stored ids are removed from the lists in PP_OfficerLeaves
+	// the officers who left are not restored: their stored ids were removed from the lists in PP_OfficerLeaves
 	RestorePassengers("Blaze");
 	EnableEquip(pc, BLADE_ITEM_TYPE, true);
 	EnableEquip(pc, GUN_ITEM_TYPE, true);
@@ -809,6 +842,8 @@ void PP_Release(string how)
 	DeleteAttribute(pc, "PP.letter");
 	DeleteAttribute(pc, "GenQuest.PrisonDay");
 	DeleteAttribute(pc, "GenQuest.PrisonByHunters");
+	AddQuestRecord("PP_Jail", "free");
+	CloseQuestHeader("PP_Jail");
 	Mod_Log("release: " + how + ", ship lost " + pc.PP.shipLost);
 	if (sti(pc.PP.shipLost) == 1) PP_RevengeStart();
 	LAi_SetPlayerType(pc);
@@ -816,10 +851,6 @@ void PP_Release(string how)
 	Log_SetStringToLog("Мене випустили з тюрми.");
 }
 
-// stage 3: the stolen ship (the quest of revenge)
-void PP_RevengeStart()
-{
-}
 
 // ------------------------------------------------------------------------------------------------ letter nodes
 void PP_LetterBuild(string node)
@@ -847,14 +878,270 @@ void PP_LetterBuild(string node)
 	PP_Ans(n, "Передумав" + GetSexPhrase("", "ла") + ".", "PP_Cell");
 }
 
-// ------------------------------------------------------------------------------------------------ escape (stage 2)
+// ------------------------------------------------------------------------------------------------ escape
 void PP_OutBuild()
 {
-	PP_Say("Ґрати відхилено. Коридор порожній, але чути кроки охорони.");
-	PP_Ans(1, "Вийти.", "PP_Escape");
+	ref pc = GetMainCharacter();
+	string t = "Ґрати відхилено. Коридор порожній, але чути кроки охорони. ";
+	if (sti(pc.PP.bay) == 1 && sti(pc.PP.shipLost) == 0) t = t + "Команда мала чекати на корабль у бухті. ";
+	else t = t + "Корабля в бухті, певно, нема: доведеться самому добиратися до якоїсь затоки. ";
+	PP_Say(t + "Мою зброю охоронці тримають в караулці: спершу вона, потім місто, джунглі й бухта.");
+	PP_Ans(1, "Вийти з камери.", "PP_Escape");
+}
+
+// the nearest shore (a bay with a way to the sea) from the location start: breadth-first search over the reload links of the locations
+string PP_FindBay(string start)
+{
+	int q[640];
+	int seen[640];
+	int head = 0;
+	int tail = 0;
+	int cur, k, j, n, idx;
+	string go, id;
+	aref rl;
+	aref one;
+	for (k = 0; k < 640; k++) seen[k] = 0;
+	idx = FindLocation(start);
+	if (idx < 0 || idx >= 640) return "";
+	q[tail] = idx;
+	tail++;
+	seen[idx] = 1;
+	while (head < tail)
+	{
+		cur = q[head];
+		head++;
+		id = Locations[cur].id;
+		if (cur != idx && (findsubstr(id, "shore", 0) >= 0 || findsubstr(id, "Shore", 0) >= 0)) return id;
+		if (!CheckAttribute(&Locations[cur], "reload")) continue;
+		makearef(rl, Locations[cur].reload);
+		n = GetAttributesNum(rl);
+		for (j = 0; j < n; j++)
+		{
+			one = GetAttributeN(rl, j);
+			if (!CheckAttribute(one, "go")) continue;
+			go = one.go;
+			if (go == "") continue;
+			k = FindLocation(go);
+			if (k < 0 || k >= 640) continue;
+			if (seen[k] == 1) continue;
+			seen[k] = 1;
+			if (tail < 640)
+			{
+				q[tail] = k;
+				tail++;
+			}
+		}
+	}
+	return "";
+}
+
+// the island of a shore: the target of its reload that is not a location
+string PP_BayIsland(string bay)
+{
+	int idx = FindLocation(bay);
+	int j, n;
+	string go;
+	aref rl;
+	aref one;
+	if (idx < 0) return "";
+	if (!CheckAttribute(&Locations[idx], "reload")) return "";
+	makearef(rl, Locations[idx].reload);
+	n = GetAttributesNum(rl);
+	for (j = 0; j < n; j++)
+	{
+		one = GetAttributeN(rl, j);
+		if (!CheckAttribute(one, "go")) continue;
+		go = one.go;
+		if (go != "" && FindLocation(go) < 0) return go;
+	}
+	return "";
 }
 
 void PP_EscapeStart()
 {
-	Mod_Log("escape: not implemented yet");
+	ref pc = GetMainCharacter();
+	ref g;
+	int i;
+	int nat = sti(pc.PP.nation);
+	string s = NationShortName(nat);
+	string loc = pc.location;
+	string bay = PP_FindBay(loc);
+	pc.PP.escape = 1;
+	pc.PP.bayLoc = bay;
+	DeleteAttribute(pc, "PP.on");
+	DeleteAttribute(pc, "PP.node");
+	PP_Restore("items");
+	EnableEquip(pc, BLADE_ITEM_TYPE, true);
+	EnableEquip(pc, GUN_ITEM_TYPE, true);
+	EquipCharacterByItem(pc, FindCharacterItemByGroup(pc, BLADE_ITEM_TYPE));
+	EquipCharacterByItem(pc, FindCharacterItemByGroup(pc, GUN_ITEM_TYPE));
+	LAi_LocationFightDisable(loadedLocation, false);
+	LAi_SetPlayerType(pc);
+	chrDisableReloadToLocation = false;
+	if (LAi_GetCharacterHP(pc) < LAi_GetCharacterMaxHP(pc) * 0.7) LAi_SetCurHP(pc, LAi_GetCharacterMaxHP(pc) * 0.7);
+	for (i = 1; i < 3; i++)
+	{
+		g = characterFromID("saylor_0" + i);
+		SetShipsSoldier(g, nat);
+		SetFantomParam(g);
+		g.name = "Охоронець";
+		LAi_SetWarriorType(g);
+		LAi_group_MoveCharacter(g, "PP_GUARD");
+		PlaceCharacter(g, "goto", loc);
+	}
+	LAi_group_SetRelation("PP_GUARD", LAI_GROUP_PLAYER, LAI_GROUP_ENEMY);
+	LAi_group_FightGroups("PP_GUARD", LAI_GROUP_PLAYER, true);
+	SetNationRelation2MainCharacter(nat, RELATION_ENEMY);
+	ChangeCharacterHunterScore(pc, s + "hunter", 30);
+	if (bay != "")
+	{
+		pc.quest.PP_Bay.win_condition.l1 = "location";
+		pc.quest.PP_Bay.win_condition.l1.location = bay;
+		pc.quest.PP_Bay.win_condition = "PP_BayArrive";
+	}
+	PP_Rec("PP_Jail", "escape", "Bay", PP_LocLabel(bay), "", "");
+	Mod_Log("escape: bay " + bay);
+	Log_SetStringToLog("Втеча! Бухта: " + bay + ".");
+}
+
+// the hero arrived in the bay
+void PP_BayArrive()
+{
+	ref pc = GetMainCharacter();
+	ref sld;
+	int nat, i, k;
+	string s, isl, grp;
+	if (!CheckAttribute(pc, "PP.escape")) return;
+	nat = sti(pc.PP.nation);
+	s = NationShortName(nat);
+	isl = PP_BayIsland(pc.PP.bayLoc);
+	DeleteAttribute(pc, "PP.escape");
+	bDisableFastReload = false;
+	RestorePassengers("Blaze");
+	if (sti(pc.PP.shipLost) == 0 && sti(pc.PP.bay) == 0)
+	{
+		// nobody waited: the ship is confiscated by the navy
+		pc.PP.stolenType = pc.TmpRememberShip.Type;
+		pc.PP.stolenName = pc.TmpRememberShip.Name;
+		pc.PP.stolenCrew = pc.TmpRememberShip.Crew.Quantity;
+		DeleteAttribute(pc, "TmpRememberShip");
+		pc.PP.shipLost = 1;
+		pc.PP.thiefNation = nat;
+		Log_SetStringToLog("Корабель, мабуть, конфіскований владою.");
+	}
+	if (sti(pc.PP.shipLost) == 0)
+	{
+		PP_Restore("Ship");
+		setCharacterShipLocation(pc, pc.PP.bayLoc);
+		setWDMPointXZ(pc.PP.bayLoc);
+		// the navy of the town goes after the ship
+		k = 1 + PP_Guilt(nat) / 250;
+		if (k > 3) k = 3;
+		grp = "PP_HUNT";
+		Group_DeleteGroup(grp);
+		Group_FindOrCreateGroup(grp);
+		for (i = 1; i <= k; i++)
+		{
+			sld = characterFromID(s + "CapHunter0" + i);
+			SetShipHunter(sld);
+			SetFantomParamHunter(sld);
+			sld.nation = nat;
+			Group_AddCharacter(grp, s + "CapHunter0" + i);
+		}
+		Group_SetGroupCommander(grp, s + "CapHunter01");
+		SetCharacterRelationBoth(GetCharacterIndex(s + "CapHunter01"), GetMainCharacterIndex(), RELATION_ENEMY);
+		if (isl != "") Group_SetAddress(grp, isl, "Quest_Ships", "Quest_Ship_1");
+		Group_SetTaskAttack(grp, PLAYER_GROUP);
+		Group_LockTask(grp);
+		Log_SetStringToLog("Корабель чекає в бухті, але до нього вже йде військова ескадра!");
+		AddQuestRecord("PP_Jail", "bay");
+		CloseQuestHeader("PP_Jail");
+		Mod_Log("bay: ship back, " + k + " hunters at " + isl);
+	}
+	else
+	{
+		Log_SetStringToLog("У бухті нікого й нічого. Корабля в мене більше немає.");
+		AddQuestRecord("PP_Jail", "nobay");
+		CloseQuestHeader("PP_Jail");
+		PP_RevengeStart();
+		Mod_Log("bay: no ship");
+	}
+}
+
+// ------------------------------------------------------------------------------------------------ revenge: the stolen ship sails under another captain
+void PP_RevengeStart()
+{
+	ref pc = GetMainCharacter();
+	ref sld;
+	int nat = PIRATE;
+	string grp = "PP_THIEF";
+	if (CheckAttribute(pc, "PP.thiefNation")) nat = sti(pc.PP.thiefNation);
+	if (!CheckAttribute(pc, "PP.stolenType")) return;
+	sld = characterFromID("FraCapHunter04");
+	SetRandomNameToCharacter(sld);
+	sld.nation = nat;
+	sld.Ship.Type = sti(pc.PP.stolenType);
+	SetBaseShipData(sld);
+	DeleteAttribute(sld, "ship.sails");
+	DeleteAttribute(sld, "ship.masts");
+	DeleteAttribute(sld, "ship.blots");
+	sld.Ship.Name = pc.PP.stolenName;
+	SetCrewQuantity(sld, sti(pc.PP.stolenCrew));
+	if (nat == PIRATE)
+	{
+		Fantom_SetCannons(sld, "pirate");
+		Fantom_SetBalls(sld, "pirate");
+	}
+	else
+	{
+		Fantom_SetCannons(sld, "war");
+		Fantom_SetBalls(sld, "war");
+	}
+	Group_DeleteGroup(grp);
+	Group_FindOrCreateGroup(grp);
+	Group_AddCharacter(grp, sld.id);
+	Group_SetGroupCommander(grp, sld.id);
+	SetCharacterRelationBoth(sti(sld.index), GetMainCharacterIndex(), RELATION_ENEMY);
+	Group_SetTaskAttackInMap(grp, PLAYER_GROUP);
+	Group_LockTask(grp);
+	Encounter_SetQuestMapEncounter(grp, ENCOUNTER_WAR, true, 60);
+	pc.quest.PP_Revenge_cap.win_condition.l1 = "Character_Capture";
+	pc.quest.PP_Revenge_cap.win_condition.l1.character = sld.id;
+	pc.quest.PP_Revenge_cap.win_condition = "PP_RevengeDone";
+	pc.quest.PP_Revenge_sink.win_condition.l1 = "Character_sink";
+	pc.quest.PP_Revenge_sink.win_condition.l1.character = sld.id;
+	pc.quest.PP_Revenge_sink.win_condition = "PP_RevengeDone";
+	pc.PP.revenge = 1;
+	PP_Rec("PP_Revenge", "start", "Ship", pc.PP.stolenName, "", "");
+	Log_SetStringToLog("Мій корабель " + pc.PP.stolenName + " тепер ходить під чужим прапором. Його треба знайти.");
+	Mod_Log("revenge: thief " + sld.id + " with ship type " + pc.PP.stolenType);
+}
+
+void PP_RevengeDone()
+{
+	ref pc = GetMainCharacter();
+	aref gone;
+	aref one;
+	int i, n, idx;
+	if (!CheckAttribute(pc, "PP.revenge")) return;
+	pc.PP.revenge = 0;
+	pc.quest.PP_Revenge_cap.over = "yes";
+	pc.quest.PP_Revenge_sink.over = "yes";
+	Encounter_DeleteQuestMapEncounter("PP_THIEF");
+	if (CheckAttribute(pc, "PP.gone"))
+	{
+		makearef(gone, pc.PP.gone);
+		n = GetAttributesNum(gone);
+		for (i = 0; i < n; i++)
+		{
+			one = GetAttributeN(gone, i);
+			idx = sti(GetAttributeValue(one));
+			AddPassenger(pc, GetCharacter(idx), false);
+		}
+		DeleteAttribute(pc, "PP.gone");
+	}
+	Log_SetStringToLog("Із крадіями покінчено. Колишні офіцери знову зі мною.");
+	AddQuestRecord("PP_Revenge", "done");
+	CloseQuestHeader("PP_Revenge");
+	Mod_Log("revenge done");
 }
