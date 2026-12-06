@@ -763,6 +763,7 @@ void fragment() {
     public void RigTest(string what)
     {
         if (what.StartsWith("sharks")) { SharkTest(what); return; }
+        if (what.StartsWith("periscope")) { PeriscopeTest(); return; }
         if (what.StartsWith("blot")) { BlotTest(); return; }
         if (what.StartsWith("splash")) { SplashTest(); return; }
         var p = ships.FirstOrDefault(x => x.IsPlayer);

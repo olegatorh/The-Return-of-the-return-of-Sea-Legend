@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using StormScript.Formats;
 using StormScript.Runtime;
 
 namespace SeaDogs;
@@ -67,6 +68,7 @@ void fragment() {
             foreach (var s in sharks) if (!s.Pinned) SharkShip(s, sh.X, sh.Z, rd2);
         }
         foreach (var s in sharks) SharkStep(s, camX, camZ, dt);
+        TickPeriscope(dt, camX, camZ);
     }
 
     void BuildSharks()
@@ -106,6 +108,7 @@ void fragment() {
             AddChild(s.Track);
             sharks.Add(s);
         }
+        DecidePeriscope();
         GD.Print($"[sea] sharks: {sharks.Count}" + (sharks.Count > 0 && sharks[0].Rig == null ? " (no model)" : ""));
     }
 
@@ -113,6 +116,7 @@ void fragment() {
     {
         foreach (var s in sharks) { s.Rig?.QueueFree(); s.Track?.QueueFree(); }
         sharks.Clear(); sharksBuilt = false; sharksEnt = null;
+        periscopeNode?.QueueFree(); periscopeNode = null; periscopeTime = -1f; periscopeWait = -1f;
     }
 
     void SharkReset(SharkRt s, float camX, float camZ)
@@ -280,6 +284,72 @@ void fragment() {
         else if (s.JumpTime <= 0f && s.SPos.Y > -0.1f && (rnd & 0xf0) != 0) { act = "Shark_Jump"; loop = false; s.JumpTime = 60f + Rand(100f); s.AniTime = 47f / Math.Max(1f, s.Rig.Fps); }
         else { act = "Shark_Swim"; s.AniTime = 2f + Rand(3f); }
         s.Rig!.Play(act, loop, true);
+    }
+
+    // ---- the periscope (Sharks::Execute / LoadPeriscopeModel of sharks.cpp): a rare easter egg. It rises at the camera 10 m deep (2 m/s), sails on along its
+    // heading at 5 m/s for 30-50 s and sinks during the last 10 s. The original gate: game time 9-20 h, year >= 1633, an odd month, the 7th, and 1 of 8 on entering the sea;
+    // it then appears after 60-560 s. (The original's block sits behind a contradictory island test, so the original probably never showed it; here it works.)
+    // SEADOGS_PERISCOPE=1 shows it 3 s after the sea is entered.
+    Node3D? periscopeNode;
+    Vector3 periscopePos;
+    float periscopeAy, periscopeTime = -1f, periscopeWait = -1f;
+
+    void DecidePeriscope()
+    {
+        periscopeWait = -1f; periscopeTime = -1f;
+        if (System.Environment.GetEnvironmentVariable("SEADOGS_PERISCOPE") != null) { periscopeWait = 3f; return; }
+        if (!it.Globals.TryGetValue("Environment", out var env) || env.Val.Attr is not { } root) return;
+        float time = (float)Conv.ParseFloatPrefix(root.Find("time", false)?.Value ?? "0");
+        if (time <= 9f || time >= 20f) return;
+        var d = root.Find("date", false);
+        if (d == null) return;
+        int year = (int)Conv.ParseFloatPrefix(d.Find("year", false)?.Value ?? "0"), month = (int)Conv.ParseFloatPrefix(d.Find("month", false)?.Value ?? "0"), day = (int)Conv.ParseFloatPrefix(d.Find("day", false)?.Value ?? "0");
+        if (year >= 1633 && (month & 1) != 0 && day == 7 && fxRnd.Next(8) == 5) periscopeWait = 60f + Rand(500f);
+    }
+
+    void TickPeriscope(float dt, float camX, float camZ)
+    {
+        if (periscopeTime >= 0f)
+        {
+            periscopeTime -= dt;
+            if (periscopeTime < 10f) periscopePos.Y -= dt;
+            else { periscopePos.Y += 2f * dt; if (periscopePos.Y > 0f) periscopePos.Y = 0f; }
+            if (periscopeNode != null)
+            {
+                // engine coordinates (x, y up, z) -> Godot (x, y, -z); the heading ay turns round Y, Vz of the matrix is (sin ay, cos ay)
+                float sx = MathF.Sin(periscopeAy), sz = MathF.Cos(periscopeAy);
+                periscopeNode.Position = new Vector3(periscopePos.X, SeaWaves.Height(periscopePos.X, periscopePos.Z) + periscopePos.Y + 1f, -periscopePos.Z);
+                periscopeNode.Rotation = new Vector3(0f, periscopeAy, 0f);
+                periscopePos.X += sx * dt * 5f; periscopePos.Z += sz * dt * 5f;
+            }
+            if (periscopeTime < 0f) { periscopeTime = -1f; periscopeNode?.QueueFree(); periscopeNode = null; GD.Print("[sea] periscope gone"); }
+        }
+        else if (periscopeWait > 0f)
+        {
+            periscopeWait -= dt;
+            if (periscopeWait > 0f) return;
+            periscopeWait = -1f;
+            string f = GameAssets.Resource("MODELS\\Animals\\periscope.gm");
+            if (!System.IO.File.Exists(f)) return;
+            try { periscopeNode = ModelFactory.Build(GmFile.Parse(System.IO.File.ReadAllBytes(f)), "periscope", "Animals", null); }
+            catch (Exception ex) { GD.PrintErr("[sea] periscope: " + ex.Message); return; }
+            AddChild(periscopeNode);
+            periscopeAy = Rand(6.14f);
+            periscopePos = new Vector3(camX, -10f, camZ);
+            periscopeTime = 30f + Rand(20f);
+            GD.Print($"[sea] periscope appears at {camX:0},{camZ:0}, heading {periscopeAy:0.00}");
+        }
+    }
+
+    /// <summary>Test hook --periscope@N: the periscope surfaces 25 m ahead of the player's ship, heading across its bow (a screenshot shows it).</summary>
+    public void PeriscopeTest()
+    {
+        var p = ships.FirstOrDefault(x => x.IsPlayer);
+        if (p == null) { GD.Print("[sea] periscope test: no ship"); return; }
+        periscopeWait = 0.001f;
+        TickPeriscope(0.01f, p.X + MathF.Sin(p.Ay) * 9f + MathF.Cos(p.Ay) * 7f, p.Z + MathF.Cos(p.Ay) * 9f - MathF.Sin(p.Ay) * 7f);
+        periscopePos.Y = 0f; periscopeTime = 60f; periscopeAy = p.Ay + MathF.PI / 2f;
+        GD.Print("[sea] periscope test");
     }
 
     /// <summary>Test hook --sharks@N (=jump: also starts the jump animation): puts the first shark 14 m abeam of the player's ship at the surface so the camera sees fin, track and jump.</summary>
