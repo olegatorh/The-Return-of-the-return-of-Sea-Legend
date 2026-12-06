@@ -677,6 +677,7 @@ public partial class Main : Node
         var p = player.ScriptPos;
         string loc = Conv.ToStr(host.It.CallTop("LAi_FindNearestFreeLocator", V.Str("goto"), V.Float(p.X), V.Float(p.Y), V.Float(p.Z)));
         var mc = host.It.CallTop("GetMainCharacter").Attr;
+        if (mc?.Find("GenQuest.PrisonDay", false) != null) { lightHour = h; return; }     // in a cell the hero must not be moved to another locator (jail cycle, mod prison_plus)
         string locId = mc?.Find("location", false)?.Value ?? "";
         if (loc == "" || locId == "") { GD.Print("[light] hour " + h + " -> " + hour + ": no free goto locator, the light set stays"); return; }
         GD.Print($"[light] hour {h} -> {hour}: the location '{locId}' is entered again at '{loc}' for the new light set");
