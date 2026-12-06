@@ -36,12 +36,64 @@ public static class ShipLooks
     public static readonly (string name, string value)[] Patterns =
         new[] { ("Стандартні (оригінал)", ""), ("Прості білі", "white") }.Concat(Emblems.Select((n, i) => (n, "e" + i))).ToArray();
 
+    /// <summary>The attributes of a ship the mod keeps (Ship.&lt;name&gt;): colours of the hull as a whole and of its zones, of the masts and yards, of the sails, the flag tile and the waterline.</summary>
+    public static readonly string[] Attrs = { "modHull", "modHullLow", "modHullTop", "modRail", "modMasts", "modYards", "modSails", "modFlag", "modWL" };
+
+    /// <summary>The parts of the "Paint" tab: tag of the controls, ship attribute, caption, a hint line.</summary>
+    public static readonly (string tag, string attr, string caption, string hint)[] Parts =
+    {
+        ("HULL", "modHull", "Корпус (весь)", "Фарбує все, що нижче не задано окремо"),
+        ("LOW", "modHullLow", "Підводна частина", "Нижче ватерлінії"),
+        ("TOP", "modHullTop", "Борти", "Від ватерлінії до планшира"),
+        ("RAIL", "modRail", "Планшир", "Верхня смуга борту"),
+        ("MAST", "modMasts", "Щогли", "Щогли й бушприт"),
+        ("YARD", "modYards", "Реї", "Без окремого кольору реї мають колір щогл"),
+        ("SAILS", "modSails", "Вітрила", "Колір тканини"),
+    };
+
+    public static readonly (string name, string value)[] LowPresets =
+    {
+        ("Без фарби (оригінал)", ""), ("Смола", "45,45,50"), ("Мідь", "215,135,95"), ("Мідянка", "90,170,150"), ("Бордовий", "150,60,70"), ("Синій", "95,135,215"), ("Чорний", "70,70,78"), ("Білий", "240,236,222"),
+    };
+    public static readonly (string name, string value)[] WoodPresets =
+    {
+        ("Без змін (оригінал)", ""), ("Темне дерево", "100,70,45"), ("Горіх", "150,105,65"), ("Світле дерево", "215,175,125"), ("Вибілене", "235,225,205"), ("Чорне", "45,42,45"), ("Червоне дерево", "160,70,55"), ("Синє", "80,110,170"),
+    };
+
+    public static (string name, string value)[] PresetsFor(string attr) => attr switch
+    {
+        "modHullLow" => LowPresets, "modMasts" or "modYards" => WoodPresets, "modSails" => Sails, "modFlag" => Flags, "modWL" => Array.Empty<(string, string)>(), _ => Hulls,
+    };
+
+    /// <summary>Waterline as a fraction of the side height (the attribute is a percent, 10..60, default 38 = the model origin).</summary>
+    public static float WaterLine(string? v) => (int.TryParse(v, out int p) ? Math.Clamp(p, 10, 60) : 38) / 100f;
+
+    /// <summary>"r,g,b" with components 0..382 (the colour of the paint; above 255 = lighter than the levelled texture).</summary>
     public static Color? ParseColor(string? v)
     {
         if (string.IsNullOrWhiteSpace(v)) return null;
         var p = v.Split(',');
         if (p.Length != 3 || !int.TryParse(p[0], out int r) || !int.TryParse(p[1], out int g) || !int.TryParse(p[2], out int b)) return null;
-        return new Color(Math.Clamp(r, 0, 255) / 255f, Math.Clamp(g, 0, 255) / 255f, Math.Clamp(b, 0, 255) / 255f);
+        return new Color(Math.Clamp(r, 0, 382) / 255f, Math.Clamp(g, 0, 382) / 255f, Math.Clamp(b, 0, 382) / 255f);
+    }
+
+    /// <summary>The colour as hue (0..360), saturation (0..1) and brightness v (0..1.5, the largest component); linear sliders edit these.</summary>
+    public static void ToHsv(Color c, out float h, out float s, out float v)
+    {
+        v = Math.Max(c.R, Math.Max(c.G, c.B));
+        float mn = Math.Min(c.R, Math.Min(c.G, c.B));
+        s = v <= 0f ? 0f : (v - mn) / v;
+        if (v <= 0f || v - mn < 1e-5f) { h = 0f; return; }
+        float d = v - mn;
+        h = v == c.R ? (c.G - c.B) / d : v == c.G ? 2f + (c.B - c.R) / d : 4f + (c.R - c.G) / d;
+        h = (h * 60f + 360f) % 360f;
+    }
+
+    public static string FromHsv(float h, float s, float v)
+    {
+        var c = Color.FromHsv(h / 360f, Math.Clamp(s, 0f, 1f), 1f);
+        int R(float x) => Math.Clamp((int)MathF.Round(x * v * 255f), 0, 382);
+        return $"{R(c.R)},{R(c.G)},{R(c.B)}";
     }
 }
 
@@ -85,14 +137,16 @@ public static class ShipyardPatch
 }
 
 /// <summary>
-/// The cosmetics page of the shipyard (mod ship_cosmetics): hull paint, sail colour and flag of the ship that is selected in the yard, with a turning 3D model of that ship as the live preview.
-/// A choice is written at once to the ship's attributes Ship.modHull / Ship.modSails / Ship.modFlag (saved with the game, read by the sea module when it builds the ship).
+/// The cosmetics page of the shipyard (mod ship_cosmetics), two tabs, with a turning 3D model of the ship that is selected in the yard as the live preview.
+/// Tab "Фарба": a part of the ship (whole hull, below the waterline, sides, rail, masts, yards, sails), the preset swatches of that part and three linear sliders
+/// (hue, saturation, brightness) that pick any shade; the waterline slider moves the border between the underwater part and the sides. Tab "Вітрила й прапор": the cloth pattern and the flag.
+/// A choice is written at once to the ship's attributes (<see cref="ShipLooks.Attrs"/>, saved with the game, read by the sea module when it builds the ship).
 /// Drawn in the colours of the game's own screens (blue panel, gold frame, white outlined text); Esc / "Готово" close it.
 /// </summary>
 public partial class ShipCosmeticsPage : Control
 {
     public static bool IsOpen { get; private set; }
-    static readonly Color Gold = new(1f, 0.82f, 0.35f), Frame = new(0.75f, 0.6f, 0.3f);
+    static readonly Color Gold = new(1f, 0.82f, 0.35f), Frame = new(0.75f, 0.6f, 0.3f), Grey = new(0.75f, 0.75f, 0.8f);
 
     readonly Attr chr;
     readonly Action onClose;
@@ -101,10 +155,19 @@ public partial class ShipCosmeticsPage : Control
     float yaw = 0.6f;
     bool dragging;
     readonly Dictionary<string, Label> captions = new();
-    readonly Dictionary<string, List<(Button b, string value)>> rows = new();
-    static readonly (string field, string caption, string tag)[] Fields = { ("modHull", "Корпус", "HULL"), ("modSails", "Колір вітрил", "SAILS"), ("pattern", "Малюнок вітрил", "PAT"), ("modFlag", "Прапор", "FLAG") };
+    readonly Dictionary<string, List<(Button b, string value)>> rows = new();      // by attribute (or "pattern")
+    static readonly (string field, string caption, string tag)[] EmblemFields = { ("pattern", "Малюнок вітрил", "PAT"), ("modFlag", "Прапор", "FLAG") };
     bool torn;                  // the emblem is chosen torn (parus_pirate_torn<n>)
     Button? tornButton;
+    Control paintTab = null!, emblemTab = null!;
+    Button tabPaint = null!, tabEmblem = null!;
+    int part;                   // the selected part of the Paint tab (index of ShipLooks.Parts)
+    readonly List<Button> partButtons = new();
+    Label partCaption = null!, partHint = null!, colorCaption = null!;
+    ColorRect chip = null!;
+    HSlider sH = null!, sS = null!, sV = null!, sW = null!;
+    Label vH = null!, vS = null!, vV = null!, vW = null!, lW = null!;
+    bool settingSliders;
 
     public ShipCosmeticsPage(Attr chr, Action onClose)
     {
@@ -113,6 +176,7 @@ public partial class ShipCosmeticsPage : Control
     }
 
     Attr? Player => SeaView.Current?.PlayerChar;
+    string PartAttr => ShipLooks.Parts[part].attr;
 
     string Cur(string field)
     {
@@ -121,7 +185,7 @@ public partial class ShipCosmeticsPage : Control
         return type == "plain_white" ? "white" : type is "black" or "torn" ? "e" + (int)Conv.ParseFloatPrefix(Player?.Find("Viper_SailsNum", false)?.Value ?? "0") : "";
     }
 
-    static (string name, string value)[] Presets(string field) => field == "modHull" ? ShipLooks.Hulls : field == "modSails" ? ShipLooks.Sails : field == "pattern" ? ShipLooks.Patterns : ShipLooks.Flags;
+    static (string name, string value)[] Presets(string field) => field == "pattern" ? ShipLooks.Patterns : ShipLooks.PresetsFor(field);
 
     public override void _Ready()
     {
@@ -147,21 +211,183 @@ public partial class ShipCosmeticsPage : Control
         frame.AddThemeStyleboxOverride("panel", fsb);
         panel.AddChild(frame);
         BuildPreview(panel);
-        panel.AddChild(Text("Тягніть мишею, щоб обертати", 16, 372, 250, 18, new Color(0.75f, 0.75f, 0.8f), 12, true));
+        panel.AddChild(Text("Тягніть мишею, щоб обертати", 16, 372, 250, 18, Grey, 12, true));
 
-        // ---- the three choices
+        // ---- tabs
+        tabPaint = MakeButton("Фарба", 284, 78, 146, 28, "COS_TAB_PAINT"); tabPaint.AddThemeFontSizeOverride("font_size", 16);
+        tabEmblem = MakeButton("Вітрила й прапор", 438, 78, 146, 28, "COS_TAB_EMBLEM"); tabEmblem.AddThemeFontSizeOverride("font_size", 16);
+        tabPaint.Pressed += () => ShowTab(true);
+        tabEmblem.Pressed += () => ShowTab(false);
+        panel.AddChild(tabPaint); panel.AddChild(tabEmblem);
+        paintTab = new Control { Name = "COS_PAINT", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(600, 420) };
+        emblemTab = new Control { Name = "COS_EMBLEM", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(600, 420) };
+        panel.AddChild(paintTab); panel.AddChild(emblemTab);
+
+        BuildPaintTab();
+        BuildEmblemTab(panel);
+
+        var reset = MakeButton("Скинути все", 284, 376, 140, 32, "COS_RESET");
+        reset.Pressed += ResetAll;
+        panel.AddChild(reset);
+        var ok = MakeButton("Готово", 444, 376, 140, 32, "COS_OK");
+        ok.Pressed += Close;
+        panel.AddChild(ok);
+        ShowTab(true);
+        SelectPart(0);
+        foreach (var (f, _, _) in EmblemFields) { Refresh(f); ShowCaption(f); }
+        (rows["modHull"].FirstOrDefault(r => r.value == Cur("modHull")).b ?? ok).GrabFocus();
+        GD.Print($"[cosmetics] page opened for {chr.Find("id", false)?.Value}: {Describe()}, preview {(preview != null ? "yes" : "no")}");
+    }
+
+    string Describe() => string.Join(", ", ShipLooks.Attrs.Select(a => $"{a} '{Cur(a)}'")) + $", pattern '{Cur("pattern")}'{(torn ? " torn" : "")}";
+
+    void ShowTab(bool paint)
+    {
+        paintTab.Visible = paint; emblemTab.Visible = !paint;
+        foreach (var (b, on) in new[] { (tabPaint, paint), (tabEmblem, !paint) })
+        {
+            var st = new StyleBoxFlat { BgColor = on ? new Color(0.16f, 0.2f, 0.5f) : new Color(0.05f, 0.09f, 0.34f), BorderColor = on ? Gold : Frame };
+            st.SetBorderWidthAll(on ? 2 : 1);
+            b.AddThemeStyleboxOverride("normal", st);
+        }
+    }
+
+    // ------------------------------------------------------------------ the Paint tab
+    void BuildPaintTab()
+    {
+        partCaption = Text("", 284, 112, 300, 22, Gold, 17, false); paintTab.AddChild(partCaption);
+        for (int i = 0; i < ShipLooks.Parts.Length; i++)
+        {
+            var (tag, _, pc, _) = ShipLooks.Parts[i];
+            var b = MakeButton(pc.Split(' ')[0], 284 + i % 4 * 76, 136 + i / 4 * 30, 72, 26, "COS_PART_" + tag);
+            b.AddThemeFontSizeOverride("font_size", 13); b.AddThemeConstantOverride("outline_size", 2); b.ClipText = true;
+            int idx = i;
+            b.Pressed += () => SelectPart(idx);
+            paintTab.AddChild(b); partButtons.Add(b);
+        }
+        partHint = Text("", 284, 194, 300, 16, Grey, 12, false); paintTab.AddChild(partHint);
+        colorCaption = Text("", 284, 212, 270, 20, Gold, 15, false); paintTab.AddChild(colorCaption);
+        chip = new ColorRect { Position = new Vector2(562, 214), Size = new Vector2(22, 16), MouseFilter = MouseFilterEnum.Ignore, Name = "COS_CHIP" }; paintTab.AddChild(chip);
+        // the swatches of every part (only the ones of the selected part are shown)
+        foreach (var (tag, attr, _, _) in ShipLooks.Parts)
+        {
+            var items = Presets(attr);
+            var list = new List<(Button, string)>();
+            for (int i = 0; i < items.Length; i++)
+            {
+                var b = Swatch("modHull", items[i].value, false, i == 0);
+                b.Name = $"COS_{tag}_{i}";
+                b.Position = new Vector2(284 + i * 37, 234); b.Size = new Vector2(33, 30);
+                int idx = i; string a = attr;
+                b.Pressed += () => Choose(a, items[idx].value);
+                b.MouseEntered += () => ShowColorCaption(a, items[idx].name);
+                b.MouseExited += () => ShowColorCaption(a);
+                b.FocusEntered += () => ShowColorCaption(a, items[idx].name);
+                b.FocusExited += () => ShowColorCaption(a);
+                paintTab.AddChild(b);
+                list.Add((b, items[i].value));
+            }
+            rows[attr] = list;
+        }
+        // linear sliders: any shade (hue / saturation / brightness; brightness above 100 lightens the original texture)
+        (sH, vH) = Slider("Відтінок", 0, 360, 272, "COS_H", () => OnSlider());
+        (sS, vS) = Slider("Насиченість", 0, 100, 298, "COS_S", () => OnSlider());
+        (sV, vV) = Slider("Яскравість", 0, 150, 324, "COS_V", () => OnSlider());
+        (sW, vW) = Slider("Ватерлінія", 10, 60, 350, "COS_WL", () => OnWaterLine());
+        lW = sW.GetMeta("label").As<Label>();
+    }
+
+    (HSlider, Label) Slider(string caption, double min, double max, float y, string name, Action changed)
+    {
+        var l = Text(caption, 284, y, 84, 22, Colors.White, 14, false); paintTab.AddChild(l);
+        var sl = new HSlider { MinValue = min, MaxValue = max, Step = 1, Position = new Vector2(370, y + 1), Size = new Vector2(176, 22), Name = name, FocusMode = FocusModeEnum.All };
+        var track = new StyleBoxFlat { BgColor = new Color(0.1f, 0.14f, 0.42f), BorderColor = Frame, ContentMarginTop = 3, ContentMarginBottom = 3 }; track.SetBorderWidthAll(1);
+        var fill = new StyleBoxFlat { BgColor = new Color(0.55f, 0.43f, 0.18f), ContentMarginTop = 3, ContentMarginBottom = 3 };
+        var fillHi = new StyleBoxFlat { BgColor = Gold, ContentMarginTop = 3, ContentMarginBottom = 3 };
+        sl.AddThemeStyleboxOverride("slider", track); sl.AddThemeStyleboxOverride("grabber_area", fill); sl.AddThemeStyleboxOverride("grabber_area_highlight", fillHi);
+        sl.ValueChanged += _ => { if (!settingSliders) changed(); };
+        paintTab.AddChild(sl);
+        var v = Text("", 550, y, 40, 22, Colors.White, 14, false); paintTab.AddChild(v);
+        sl.SetMeta("label", l);
+        return (sl, v);
+    }
+
+    void SelectPart(int i)
+    {
+        part = i;
+        var (tag, attr, caption, hint) = ShipLooks.Parts[i];
+        partCaption.Text = "Частина: " + caption;
+        partHint.Text = hint;
+        for (int k = 0; k < partButtons.Count; k++)
+        {
+            var st = new StyleBoxFlat { BgColor = k == i ? new Color(0.16f, 0.2f, 0.5f) : new Color(0.05f, 0.09f, 0.34f), BorderColor = k == i ? Gold : Frame };
+            st.SetBorderWidthAll(k == i ? 2 : 1);
+            partButtons[k].AddThemeStyleboxOverride("normal", st);
+        }
+        foreach (var (a, list) in rows) if (a != "pattern" && a != "modFlag") foreach (var (b, _) in list) b.Visible = a == attr;
+        bool hull = attr is "modHull" or "modHullLow" or "modHullTop" or "modRail";
+        sW.Visible = vW.Visible = lW.Visible = hull;
+        LoadSliders();
+        Refresh(attr); ShowColorCaption(attr);
+    }
+
+    /// <summary>The sliders show the colour of the selected part (neutral = the texture as it is when nothing is set).</summary>
+    void LoadSliders()
+    {
+        settingSliders = true;
+        var c = ShipLooks.ParseColor(Cur(PartAttr));
+        float h = 0, s = 0, v = 1;
+        if (c is { } cc) ShipLooks.ToHsv(cc, out h, out s, out v);
+        sH.Value = h; sS.Value = s * 100; sV.Value = v * 100;
+        sW.Value = ShipLooks.WaterLine(Cur("modWL")) * 100;
+        settingSliders = false;
+        UpdateValueLabels();
+    }
+
+    void UpdateValueLabels()
+    {
+        vH.Text = ((int)sH.Value).ToString(); vS.Text = ((int)sS.Value) + "%"; vV.Text = ((int)sV.Value) + "%"; vW.Text = ((int)sW.Value) + "%";
+    }
+
+    void OnSlider()
+    {
+        UpdateValueLabels();
+        Choose(PartAttr, ShipLooks.FromHsv((float)sH.Value, (float)sS.Value / 100f, (float)sV.Value / 100f), fromSlider: true);
+    }
+
+    void OnWaterLine()
+    {
+        UpdateValueLabels();
+        chr.Find("Ship.modWL", true)!.Value = ((int)sW.Value).ToString();
+        preview?.Reapply();
+        GD.Print($"[cosmetics] {chr.Find("id", false)?.Value}: modWL = '{(int)sW.Value}'");
+    }
+
+    void ShowColorCaption(string attr, string? hover = null)
+    {
+        string cur = Cur(attr);
+        var items = Presets(attr);
+        string name = hover ?? items.FirstOrDefault(i => i.value == cur).name ?? (cur.Length > 0 ? "свій відтінок (" + cur + ")" : items[0].name);
+        colorCaption.Text = "Колір: " + name;
+        var c = ShipLooks.ParseColor(hover != null ? items.FirstOrDefault(i => i.name == hover).value : cur);
+        chip.Color = c is { } k ? new Color(Math.Min(k.R, 1f), Math.Min(k.G, 1f), Math.Min(k.B, 1f)) : new Color(0.12f, 0.16f, 0.38f);
+    }
+
+    // ------------------------------------------------------------------ the Sails & flag tab
+    void BuildEmblemTab(Panel panel)
+    {
         torn = (Player?.Find("Viper_SailsType", false)?.Value ?? "") == "torn";
-        var tops = new Dictionary<string, float> { ["modHull"] = 78, ["modSails"] = 138, ["pattern"] = 198, ["modFlag"] = 298 };
-        foreach (var (field, caption, tag) in Fields)
+        var tops = new Dictionary<string, float> { ["pattern"] = 114, ["modFlag"] = 232 };
+        foreach (var (field, caption, tag) in EmblemFields)
         {
             float y = tops[field];
             var head = Text("", 284, y, 300, 22, Gold, 17, false);
             captions[field] = head;
-            panel.AddChild(head);
+            emblemTab.AddChild(head);
             var items = Presets(field);
             var list = new List<(Button, string)>();
             bool flag = field == "modFlag", pat = field == "pattern";
-            float bw = flag ? 38 : pat ? 26 : 32, bh = flag ? 28 : pat ? 26 : 32, gap = 4;
+            float bw = flag ? 38 : 26, bh = flag ? 28 : 26, gap = 4;
             int perRow = pat ? 10 : 99;
             for (int i = 0; i < items.Length; i++)
             {
@@ -169,13 +395,13 @@ public partial class ShipCosmeticsPage : Control
                 b.Name = $"COS_{tag}_{i}";
                 b.Position = new Vector2(284 + i % perRow * (bw + gap), y + 24 + i / perRow * (bh + gap));
                 b.Size = new Vector2(bw, bh);
-                int idx = i;
-                b.Pressed += () => Choose(field, items[idx].value);
-                b.MouseEntered += () => ShowCaption(field, items[idx].name);
-                b.MouseExited += () => ShowCaption(field);
-                b.FocusEntered += () => ShowCaption(field, items[idx].name);
-                b.FocusExited += () => ShowCaption(field);
-                panel.AddChild(b);
+                int idx = i; string f = field;
+                b.Pressed += () => Choose(f, items[idx].value);
+                b.MouseEntered += () => ShowCaption(f, items[idx].name);
+                b.MouseExited += () => ShowCaption(f);
+                b.FocusEntered += () => ShowCaption(f, items[idx].name);
+                b.FocusExited += () => ShowCaption(f);
+                emblemTab.AddChild(b);
                 list.Add((b, items[i].value));
             }
             rows[field] = list;
@@ -185,20 +411,22 @@ public partial class ShipCosmeticsPage : Control
                 tornButton = MakeButton("Подерті", 284 + 8 * (bw + gap), y + 24 + (bw + gap), 56, 26, "COS_TORN");
                 tornButton.AddThemeFontSizeOverride("font_size", 13);
                 tornButton.Pressed += () => { torn = !torn; if (Cur("pattern").StartsWith('e')) Choose("pattern", Cur("pattern")); else Refresh("pattern"); };
-                panel.AddChild(tornButton);
-                panel.AddChild(Text("Малюнок вітрил діє на всю ескадру", 284, y + 24 + 2 * (bw + gap), 300, 16, new Color(0.75f, 0.75f, 0.8f), 12, false));
+                emblemTab.AddChild(tornButton);
+                emblemTab.AddChild(Text("Малюнок вітрил діє на всю ескадру", 284, y + 24 + 2 * (bw + gap), 300, 16, Grey, 12, false));
             }
         }
+    }
 
-        var reset = MakeButton("Скинути все", 284, 372, 140, 32, "COS_RESET");
-        reset.Pressed += () => { torn = false; foreach (var (f, _, _) in Fields) Choose(f, ""); };
-        panel.AddChild(reset);
-        var ok = MakeButton("Готово", 444, 372, 140, 32, "COS_OK");
-        ok.Pressed += Close;
-        panel.AddChild(ok);
-        foreach (var (f, _, _) in Fields) { Refresh(f); ShowCaption(f); }
-        (rows["modHull"].FirstOrDefault(r => r.value == Cur("modHull")).b ?? ok).GrabFocus();
-        GD.Print($"[cosmetics] page opened for {chr.Find("id", false)?.Value}: hull '{Cur("modHull")}', sails '{Cur("modSails")}', pattern '{Cur("pattern")}'{(torn ? " torn" : "")}, flag '{Cur("modFlag")}', preview {(preview != null ? "yes" : "no")}");
+    void ResetAll()
+    {
+        torn = false;
+        foreach (var a in ShipLooks.Attrs) chr.Find("Ship." + a, true)!.Value = "";
+        ChoosePattern("");
+        preview?.Reapply();
+        foreach (var f in rows.Keys) Refresh(f);
+        foreach (var (f, _, _) in EmblemFields) ShowCaption(f);
+        LoadSliders(); ShowColorCaption(PartAttr);
+        GD.Print($"[cosmetics] {chr.Find("id", false)?.Value}: reset");
     }
 
     string TypeName(int ti)
@@ -301,7 +529,7 @@ public partial class ShipCosmeticsPage : Control
         {
             bool sel = value == cur;
             Color? col = field == "modFlag" || field == "pattern" ? null : ShipLooks.ParseColor(value);
-            Color bg = col ?? new Color(0.12f, 0.16f, 0.38f);
+            Color bg = col is { } k ? new Color(Math.Min(k.R, 1f), Math.Min(k.G, 1f), Math.Min(k.B, 1f)) : new Color(0.12f, 0.16f, 0.38f);
             StyleBoxFlat Style(Color border, int w) { var s = new StyleBoxFlat { BgColor = bg, BorderColor = border }; s.SetBorderWidthAll(w); return s; }
             b.AddThemeStyleboxOverride("normal", Style(sel ? Gold : new Color(0.1f, 0.1f, 0.15f), sel ? 3 : 1));
             b.AddThemeStyleboxOverride("hover", Style(Colors.White, 2));
@@ -310,22 +538,28 @@ public partial class ShipCosmeticsPage : Control
         }
     }
 
-    /// <summary>The header of a row: the title and the name of the item under the cursor (or of the chosen one).</summary>
+    /// <summary>The header of a row of the second tab: the title and the name of the item under the cursor (or of the chosen one).</summary>
     void ShowCaption(string field, string? hover = null)
     {
         string cur = Cur(field);
         var items = Presets(field);
         string name = hover ?? items.FirstOrDefault(i => i.value == cur).name ?? (cur.Length > 0 ? cur : items[0].name);
         if (hover == null && field == "pattern" && cur.StartsWith('e') && torn) name += " (подерті)";
-        captions[field].Text = $"{Fields.First(f => f.field == field).caption}: {name}";
+        captions[field].Text = $"{EmblemFields.First(f => f.field == field).caption}: {name}";
     }
 
-    void Choose(string field, string value)
+    void Choose(string field, string value, bool fromSlider = false)
     {
         if (field == "pattern") ChoosePattern(value);
         else chr.Find("Ship." + field, true)!.Value = value;
         preview?.Reapply();
-        Refresh(field); ShowCaption(field);
+        Refresh(field);
+        if (field is "pattern" or "modFlag") ShowCaption(field);
+        else
+        {
+            if (!fromSlider) LoadSliders();
+            ShowColorCaption(field);
+        }
         GD.Print($"[cosmetics] {chr.Find("id", false)?.Value}: {field} = '{value}'{(field == "pattern" && torn ? " torn" : "")}");
     }
 
@@ -338,14 +572,14 @@ public partial class ShipCosmeticsPage : Control
         else if (int.TryParse(value.AsSpan(1), out int n)) { pc.Find("Viper_SailsType", true)!.Value = torn ? "torn" : "black"; pc.Find("Viper_SailsNum", true)!.Value = n.ToString(); }
     }
 
-    /// <summary>Test hook of the interface scenarios: press a control of the page by name (COS_HULL_2, COS_FLAG_3, COS_OK ...).</summary>
+    /// <summary>Test hook of the interface scenarios: press a control of the page by name (COS_PART_MAST, COS_MAST_3, COS_H, COS_FLAG_3, COS_OK ...).</summary>
     public Control? Control(string name) => FindChild(name, true, false) as Control;
 
     void Close()
     {
         IsOpen = false;
         preview = null;
-        GD.Print($"[cosmetics] page closed: hull '{Cur("modHull")}', sails '{Cur("modSails")}', pattern '{Cur("pattern")}'{(torn ? " torn" : "")}, flag '{Cur("modFlag")}'");
+        GD.Print($"[cosmetics] page closed: {Describe()}");
         QueueFree();
         onClose();
     }

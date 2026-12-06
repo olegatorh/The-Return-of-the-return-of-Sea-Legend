@@ -71,7 +71,7 @@ function Invoke-Godot([string]$name, [string[]]$userArgs, [int]$timeoutSec, [str
 # mod additional_quests: the config of ONE quest alone: the other six quests are switched off by their switches (their answers do not appear in the shared dialogs, so the answer numbers of the
 # single-quest runs stay). $keys = 'Key=value;Key2=value' relative to the quest ('OfferChance=100' = additional_quests.LiveRansom.OfferChance=100); used for SEADOGS_MODCFG.
 function AqOnly([string]$quest, [string]$keys = '') {
-    $all = 'TavernHunt', 'LiveRansom', 'RescueOp', 'Courier', 'YardOrders', 'TavernDuel', 'MultiConvoy'
+    $all = 'TavernHunt', 'LiveRansom', 'RescueOp', 'Courier', 'YardOrders', 'TavernDuel', 'MultiConvoy', 'NightRun'
     $parts = @($all | Where-Object { $_ -ne $quest } | ForEach-Object { "additional_quests.$_=0" })
     if ($keys) { $parts += @($keys -split ';' | ForEach-Object { "additional_quests.$quest.$_" }) }
     return $parts -join ';'
@@ -1439,8 +1439,9 @@ if ($Sea) {
         # cosmetics (the mod lives in the SHIPYARD, not at sea): the "Cosmetics" button of the ship menu opens the page, real clicks pick hull / sails / flag, the ship attributes are written
         $env:SEADOGS_MODS = 'ship_cosmetics'; $env:SEADOGS_MODCFG = ''
         $yp = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@400', '--call=LaunchShipyard(#Esteban+Castillo)@500', '--key=Enter@560', '--mouse=COSMETICS_BUTTON@620',
-                '--mouse=COS_HULL_2@720', '--mouse=COS_SAILS_3@740', '--mouse=COS_FLAG_6@760', '--mouse=COS_PAT_5@770', '--mouse=COS_TORN@780', '--dump=Characters[0].Viper_SailsType@800', '--dump=Characters[0].Viper_SailsNum@800', '--dump=Characters[0].Ship.modHull@800', '--dump=Characters[0].Ship.modSails@800', '--dump=Characters[0].Ship.modFlag@800', '--key=Escape@850', '--shot-frame=900')
-        $fail += Invoke-Godot 'yard_paint' $yp 200 @('[cosmetics] page opened', '[cosmetics] page closed: hull ''205,95,80''', "modHull = '205,95,80'", "modSails = '100,140,220'", "modFlag = '3'", "pattern = 'e3' torn", 'Viper_SailsType = "torn"', 'Viper_SailsNum = "3"', 'modHull = "205,95,80"', 'modFlag = "3"')
+                '--mouse=COS_HULL_2@720', '--mouse=COS_PART_LOW@730', '--mouse=COS_LOW_2@735', '--mouse=COS_PART_MAST@740', '--mouse=COS_MAST_3@745', '--mouse=COS_PART_YARD@750', '--mouse=COS_YARD_1@752', '--mouse=COS_PART_SAILS@755', '--mouse=COS_SAILS_3@758',
+                '--mouse=COS_PART_HULL@760', '--mouse=COS_WL@762', '--mouse=COS_TAB_EMBLEM@765', '--mouse=COS_FLAG_6@768', '--mouse=COS_PAT_5@770', '--mouse=COS_TORN@780', '--dump=Characters[0].Viper_SailsType@800', '--dump=Characters[0].Viper_SailsNum@800', '--dump=Characters[0].Ship.modHull@800', '--dump=Characters[0].Ship.modHullLow@800', '--dump=Characters[0].Ship.modMasts@800', '--dump=Characters[0].Ship.modYards@800', '--dump=Characters[0].Ship.modSails@800', '--dump=Characters[0].Ship.modFlag@800', '--key=Escape@850', '--shot-frame=900')
+        $fail += Invoke-Godot 'yard_paint' $yp 200 @('[cosmetics] page opened', "modHull '205,95,80'", "modHull = '205,95,80'", "modHullLow = '215,135,95'", "modMasts = '215,175,125'", "modYards = '100,70,45'", "modWL = '", '[cosmetics] hull split into', "modSails = '100,140,220'", "modFlag = '3'", "pattern = 'e3' torn", 'Viper_SailsType = "torn"', 'Viper_SailsNum = "3"', 'modHull = "205,95,80"', 'modHullLow = "215,135,95"', 'modMasts = "215,175,125"', 'modYards = "100,70,45"', 'modFlag = "3"')
         # the shipyard dialog no longer offers "change the sails" (it is on the cosmetics page now): 4 answers, answer 3 = ShipStock
         $yd = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@400', '--call=DoReloadCharacterToLocation(Muelle_shipyard,reload,reload1)@500', '--set=Characters[0].location.from_sea=Muelle_port@1250', '--set=Characters[#Esteban+Castillo].Dialog.CurrentNode=shipyard@1250', '--dialog=Esteban_Castillo@1300', '--answer=3@1400', '--shot-frame=1450')
         $fail += Invoke-Godot 'yard_dialog' $yd 200 @("answer 3 -> node 'ShipStock'")
@@ -1707,6 +1708,15 @@ if ($Sea) {
                 $fail += Invoke-Godot 'yardord_off' ($yoPre + $yoOpen + @('--answer=5@1400', '--shot-frame=1450')) 200 @('YardOrders 0', "answer 5 -> node 'exit'") @("node 'yo_start'")
                 $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = '1'
                 $fail += Invoke-Godot 'yardord_nomod' ($yoPre + $yoOpen + @('--answer=5@1400', '--shot-frame=1450')) 200 @("answer 5 -> node 'exit'") @("node 'yo_start'", 'patched DIALOGS/Common_Shipyard.c')
+        $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = ''
+        # ---- mod additional_quests, quest NightRun (mods/additional_quests/README.md): the madam of the Nevis brothel, a night delivery to a governor's bay
+        # The hero has a bad reputation (10), the daily roll is forced (NightRun_TestForce); the officiant answer l9 asks, l1 accepts; then the night landing in the bay of Antigua.
+        $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODLOG = '1'; $env:SEADOGS_MODS = 'additional_quests'; $env:SEADOGS_MODCFG = (AqOnly 'NightRun')
+        $nrPre = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].location.from_sea=QC_port@256', '--set=Characters[0].reputation=10@260', '--call=NightRun_TestForce()@270',
+                   '--call=DoReloadCharacterToLocation(QC_brothel,reload,reload1)@300', '--dialog=QC_brothel_officiant@600', '--answer=9@700', '--answer=1@1400', '--call=NightRun_TestDump()@1500')
+        $fail += Invoke-Godot 'nightrun_offer' ($nrPre + @('--shot-frame=1600')) 200 @('night run: offer', 'night run: taken', "night run test: state 'run'")
+        $fail += Invoke-Godot 'nightrun_night' ($nrPre + @('--call=SetCurrentTime(23,0)@1600', '--call=DoReloadCharacterToLocation(Ant_shore_01,reload,reload1)@1700', '--answer=1@2400', '--answer=1@2900', '--call=NightRun_TestDump()@3300', '--shot-frame=3400')) 250 @('night run: the agent waits', 'night run: delivered', "night run test: state ''")
+        $fail += Invoke-Godot 'nightrun_day' ($nrPre + @('--call=SetCurrentTime(12,0)@1600', '--call=DoReloadCharacterToLocation(Ant_shore_01,reload,reload1)@1700', '--call=NightRun_TestDump()@2100', '--shot-frame=2200')) 200 @('night run: arrived by day', "night run test: state 'run'") @('night run: the agent waits')
         $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = ''
         # ---- mod additional_quests, quest TavernDuel (mods/additional_quests/README.md)
         # Quest TavernDuel: a sword duel in the street outside a tavern. Antigua tavern keeper Ronald_Shorter: 1 meeting, 2 quest lines, 3 duel, then 1/2/3 = stake level, 4 = honour; last 1 = "go".
