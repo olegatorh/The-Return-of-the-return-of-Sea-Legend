@@ -29,7 +29,7 @@ public static class IndoorLights
 
     static bool Lamp(string type) => type.Equals("lamp", StringComparison.OrdinalIgnoreCase) || type.Equals("heater", StringComparison.OrdinalIgnoreCase) || type.StartsWith("torchlight", StringComparison.OrdinalIgnoreCase);
 
-    const string Code = @"
+    const string CodeBase = @"
 shader_type spatial;
 render_mode blend_add, unshaded, cull_front, depth_test_disabled, depth_draw_never, fog_disabled;
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
@@ -49,7 +49,9 @@ uniform float sh_thick = 1000.0;  // an occluder counts only when it is at most 
 uniform float sh_skip = 0.0;      // metres next to the lamp that are not sampled (the lantern's own cage and bracket)
 uniform bool sh_hard = false;     // true: one occluding sample is enough (a hard shadow)
 uniform float bump_k = 1.0;       // relief of the textures (the world has no height maps): the height is made from the brightness, dark = deep, bright = high
-uniform float bump_h = 0.012;     // metres between the darkest and the brightest pixel of a surface
+uniform float bump_h = 0.04;     // metres between the darkest and the brightest pixel of a surface (0.012 until 2026-12-07)
+uniform float cavity = 0.8;      // the dark grooves of a texture (between planks, mortar) get less light, its bright ridges more: depth of the relief (0: none)
+uniform float ndl_min = 0.2;      // light on a face turned side-on / away (0.3 until 2026-12-07: flatter)
 uniform float cap_k = 0.85;       // 1: the light never pushes a pixel past white (the hue of the flame stays: warm, not white), 0: no cap
 uniform float occl_k = 0.0;      // 1: outdoor pools check facing and line of sight (no light through a wall / gate)        // 1: a soft cap of the pool strength (no blown-out white next to a lamp)
 // the height of a pixel: its brightness against the mean of its neighbourhood, so that on every surface the brightest pixel is the highest point (normalised per area)
@@ -75,9 +77,10 @@ void fragment() {
     float ndl_raw = dot(n, L / max(dist, 0.001));
     // bump from the brightness (surface gradient, Mikkelsen): the light picks out the grain, the planks and the stones instead of a flat plane
     vec3 nb = n;
+    float h0 = 0.5;
     if (bump_k > 0.0) {
         vec2 px = 1.0 / VIEWPORT_SIZE;
-        float h0 = relief(SCREEN_UV, px);
+        h0 = relief(SCREEN_UV, px);
         float dhx = clamp(relief(SCREEN_UV + vec2(px.x, 0.0), px) - h0, -0.3, 0.3) * bump_h * bump_k;
         float dhy = clamp(relief(SCREEN_UV + vec2(0.0, px.y), px) - h0, -0.3, 0.3) * bump_h * bump_k;
         vec3 dpx = dFdx(wp), dpy = dFdy(wp);
@@ -91,7 +94,8 @@ void fragment() {
     // a surface that faces away from the lamp (the far face of a wall / gate with the lamp on its other side) gets nothing; a small ambient part only for faces that are
     // turned towards the light or sideways
     float facing = smoothstep(-0.02, 0.3, ndl_raw);
-    float lit = a * fade * (0.3 + 0.7 * ndl) * gain * (occl_k > 0.5 ? facing : 1.0);
+    float lit = a * fade * (ndl_min + (1.0 - ndl_min) * ndl) * gain * (occl_k > 0.5 ? facing : 1.0);
+    lit *= clamp(1.0 + cavity * bump_k * (h0 - 0.5) * 2.0, 0.45, 1.5);
     // line of sight in screen space: the segment surface -> lamp is sampled against the depth buffer; if the visible scene is clearly in front of the segment point, a wall is in between
     if (occl_k > 0.5 && lit > 0.0005) {
         vec3 st = wp + n * 0.12;
@@ -126,6 +130,9 @@ void fragment() {
 }";
 
     static Shader? shader, shaderNoChars;
+    // SEADOGS_OLDRELIEF=1: the flatter light of before 2026-12-07 (bump 0.012 m, no cavity term, 0.3 side light)
+    static readonly string Code = System.Environment.GetEnvironmentVariable("SEADOGS_OLDRELIEF") != "1" ? CodeBase
+        : CodeBase.Replace("uniform float bump_h = 0.04;", "uniform float bump_h = 0.012;").Replace("uniform float cavity = 0.8;", "uniform float cavity = 0.0;").Replace("uniform float ndl_min = 0.2;", "uniform float ndl_min = 0.3;");
     /// <summary>The night colour of the world materials as a linear multiplier, inverted for the pool shader (outdoors only: <paramref name="on"/>).</summary>
     public static void SetTint(ShaderMaterial m, bool on)
     {
@@ -133,7 +140,47 @@ void fragment() {
         m.SetShaderParameter("inv_tint", on ? new Vector3(1f / Math.Max(MathF.Pow(t.R, 2.2f), 0.06f), 1f / Math.Max(MathF.Pow(t.G, 2.2f), 0.06f), 1f / Math.Max(MathF.Pow(t.B, 2.2f), 0.06f)) : Vector3.One);
     }
     public static int LitCount; public static float LitBase;       // test hook SEADOGS_POOLLOG: lit street pools now and the sum of their steady strength (no flicker)
-    sealed class Pool { public MeshInstance3D Node = null!; public ShaderMaterial Mat = null!; public LocationLights.PointLight? Light; public float Base; }
+    sealed class Pool { public MeshInstance3D Node = null!; public ShaderMaterial Mat = null!; public LocationLights.PointLight? Light; public float Base; public ShaderMaterial? Relief; }
+
+    // ---- relief near a lamp (interiors): the world has no height maps and the (dim) pools only add light, so the grooves of the textures (mortar, the gaps
+    // between planks, the grain) are darkened and their ridges brightened by a multiplying pass within the lamp's reach; the mean brightness is kept.
+    // SEADOGS_RELIEF=<k> (default 0.35, 0 = off)
+    static readonly float ReliefK = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_RELIEF"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rk) ? rk : 0.35f;
+    static Shader? reliefShader;
+    const string ReliefCode = @"
+shader_type spatial;
+render_mode blend_mul, unshaded, cull_front, depth_test_disabled, depth_draw_never, fog_disabled;
+stencil_mode read, compare_not_equal, 64;
+uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
+uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
+uniform float radius = 5.0;
+uniform float k = 0.0;
+float lum(vec2 uv) { return dot(texture(screen_tex, uv).rgb, vec3(0.299, 0.587, 0.114)); }
+void fragment() {
+    float d = texture(depth_tex, SCREEN_UV).x;
+    if (d <= 0.00001) discard;
+    vec4 vp = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, d, 1.0);
+    vp.xyz /= vp.w;
+    vec3 wp = (INV_VIEW_MATRIX * vec4(vp.xyz, 1.0)).xyz;
+    float dist = length(MODEL_MATRIX[3].xyz - wp);
+    if (dist > radius) discard;
+    float fall = 1.0 - smoothstep(radius * 0.35, radius, dist);
+    vec2 px = 1.0 / VIEWPORT_SIZE;
+    float l = lum(SCREEN_UV);
+    float m = (lum(SCREEN_UV + px * 3.0) + lum(SCREEN_UV - px * 3.0) + lum(SCREEN_UV + vec2(px.x, -px.y) * 3.0) + lum(SCREEN_UV - vec2(px.x, -px.y) * 3.0)
+             + lum(SCREEN_UV + vec2(px.x * 7.0, 0.0)) + lum(SCREEN_UV - vec2(px.x * 7.0, 0.0)) + lum(SCREEN_UV + vec2(0.0, px.y * 7.0)) + lum(SCREEN_UV - vec2(0.0, px.y * 7.0))) * 0.125;
+    float h = clamp(l / (m + 0.01) - 1.0, -0.6, 0.6);      // above / below the neighbourhood: ridge / groove
+    ALBEDO = vec3(clamp(1.0 + k * fall * h * 1.6, 0.7, 1.3));
+}";
+
+    static ShaderMaterial AddRelief(MeshInstance3D pool, float radius)
+    {
+        reliefShader ??= new Shader { Code = ReliefCode };
+        var m = new ShaderMaterial { Shader = reliefShader, RenderPriority = 9 };
+        m.SetShaderParameter("radius", radius);
+        pool.AddChild(new MeshInstance3D { Mesh = pool.Mesh, MaterialOverride = m, Name = "Relief", CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, ExtraCullMargin = 2f });
+        return m;
+    }
     sealed class State { public readonly Dictionary<LocationLights.PointLight, Pool> Pools = new(); public Pool? Hero; public bool Logged; }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LocationView, State> states = new();
 
@@ -219,6 +266,7 @@ void fragment() {
             var p = NewPool(loc, "IndoorLight_" + l.Type.Name, c, outdoor && !NightGrade.Old ? new Vector3(0.3f, 2.2f, 0.35f) : new Vector3(l.Type.Att0, l.Type.Att1, l.Type.Att2), r, outdoor ? (NightGrade.Old ? 0.13f : 0.02f) : 0.05f, outdoor ? (NightGrade.Old ? 3f : 5f) : 4.5f, outdoor && !NightGrade.Old ? 1f : 0f);
             p.Light = l; p.Node.Position = l.Pos;
             if (ownDeck || (!outdoor && !OldIndoorPools)) LeaveCharacters(p.Mat);      // interiors too: the pools' per-triangle depth normals made the characters blotchy and pale          // sea_lights on a deck with its own lamps: the characters are lit smoothly in their material
+            if (!outdoor && ReliefK > 0f) p.Relief = AddRelief(p.Node, r);
             st.Pools[l] = p;
             PoolAudit.Register(loc, outdoor ? "street" : "indoor", l.Origin + " [" + l.Type.Name + "]", l.Pos, r);
         }
@@ -230,6 +278,7 @@ void fragment() {
             float g = lvl * kv.Key.Gain * kv.Key.K * K * (outdoor ? (NightGrade.Old ? 1.3f : OutdoorK) : IndoorPoolK);
             kv.Value.Node.Visible = g > 0.01f;
             kv.Value.Mat.SetShaderParameter("gain", g);
+            kv.Value.Relief?.SetShaderParameter("k", Math.Min(g / Math.Max(IndoorPoolK, 0.01f), 1f) * ReliefK);
             kv.Value.Mat.SetShaderParameter("lpos", kv.Value.Node.GlobalPosition);
             SetTint(kv.Value.Mat, outdoor);
             if (g > 0.01f) { litN++; litB += lvl * kv.Key.Gain; }
