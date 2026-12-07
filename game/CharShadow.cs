@@ -127,7 +127,7 @@ void fragment() {
         vp.AddChild(cam);
         AddChild(vp);
         shader ??= new Shader { Code = ShaderCode };
-        mat = new ShaderMaterial { Shader = shader, RenderPriority = 1 };
+        mat = new ShaderMaterial { Shader = shader, RenderPriority = 10 };      // after the light pools (9): the lamp's light does not fill the shadow back in
         receivers = new MeshInstance3D { Mesh = mesh, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, TopLevel = true, ExtraCullMargin = 100f, Name = "ShadowPolys" };
         AddChild(receivers);
     }
@@ -155,6 +155,24 @@ void fragment() {
         var l = -LocationLights.SunDir;
         if (l.Y > -0.6f) l.Y = -0.6f;
         l = l.Normalized();
+        // port addition: at night next to a lamp the shadow is thrown by the lamp (away from it), not by the moon that the ceiling / the night hides
+        float lampK = 0f;
+        var lamp = LampOn ? StrongestLamp(center, out lampK) : null;
+        if (lamp == null) lampK = 0f;
+        lampMix += ((lamp != null ? 1f : 0f) - lampMix) * Math.Min((float)delta * 4f, 1f);
+        if (lamp != null) lampAt = lamp.Pos;
+        if (lampMix > 0.01f)
+        {
+            var ll = center - lampAt;
+            ll.Y = Math.Min(ll.Y, -0.45f * new Vector2(ll.X, ll.Z).Length());          // a lamp at the height of the body: the shadow still lies on the floor
+            if (ll.LengthSquared() < 1e-4f) ll = Vector3.Down;
+            l = l.Lerp(ll.Normalized(), lampMix).Normalized();
+            if (l.LengthSquared() < 1e-4f) l = ll.Normalized();
+            lampDens += (lampK - lampDens) * Math.Min((float)delta * 4f, 1f);
+        }
+        if (smoothL.LengthSquared() < 0.5f) smoothL = l;
+        smoothL = smoothL.Lerp(l, Math.Min((float)delta * 6f, 1f)).Normalized();          // no jump when the nearest lamp changes
+        l = smoothL;
 
         // the silhouette camera looks along the light: xc to the right, yc up in the picture, zc back to the light
         var zc = -l;
@@ -167,8 +185,12 @@ void fragment() {
         tick++;
         int interval = dist < 5f ? 1 : dist < 11f ? 2 : 3;
         if (tick % interval == 0) vp.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
-        if (tick % 6 == 0) UpdateShading(feet, l, (float)delta * 6f);
-        mat.SetShaderParameter("density", Debug ? 1f : Density * shading);
+        if (tick % 6 == 0) { UpdateShading(feet, l, (float)delta * 6f); if (lampMix > 0.01f) UpdateLampShading(feet, (float)delta * 6f); }
+        // the lamp's shadow: as dense as the lamp is strong here, only while the lamp sees the body; mixed with the sun's as the lamp fades in / out
+        float dens = Density * shading * (1f - lampMix) + LampDensity * (0.35f + 0.65f * lampDens) * lampSeen * lampMix;
+        mat.SetShaderParameter("density", Debug ? 1f : dens);
+        if (ShadowLog && owner.IsPlayer && tick % 120 == 0)
+            GD.Print($"[charshadow] lamp {(lamp != null ? lamp.Type.Name + " d=" + lamp.Pos.DistanceTo(center).ToString("0.0") : "-")} k={lampK:0.00} mix={lampMix:0.00} seen={lampSeen:0.00} sun={shading:0.00} dir={l.X:0.00},{l.Y:0.00},{l.Z:0.00} density={dens:0.00}");
 
         // the polygons that receive the shadow: rebuilt when the character or the light moved
         if (builtAt.DistanceSquaredTo(feet) > 0.0004f || builtDir.DistanceSquaredTo(l) > 1e-5f || !hasSurface)
@@ -225,6 +247,50 @@ void fragment() {
         arrays[(int)Mesh.ArrayType.Vertex] = verts.ToArray();
         arrays[(int)Mesh.ArrayType.TexUV] = uvs.ToArray();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+    }
+
+    // ---- the lamp's shadow (port addition; the original casts the shadow from the sun / moon only, and the port's light pools washed it out) ----
+    static readonly bool ShadowLog = System.Environment.GetEnvironmentVariable("SEADOGS_SHADOWLOG") != null;
+    static readonly bool LampOff =System.Environment.GetEnvironmentVariable("SEADOGS_NOLAMPSHADOW") != null;
+    const float LampDensity = 0.55f;                // a lamp is the only light of its corner: a darker shadow than the sun's 96/255
+    float lampMix, lampDens, lampSeen = 1f;
+    Vector3 lampAt, smoothL;
+    static bool LampOn => !LampOff && LocationLamps.Eased > 0.05f;
+
+    /// <summary>The strongest burning lamp at the body (lights.ini attenuation x flicker x switch level), and its strength 0..1 there; null when none matters.</summary>
+    static LocationLights.PointLight? StrongestLamp(Vector3 at, out float k)
+    {
+        LocationLights.PointLight? best = null; float bw = 0f;
+        foreach (var lt in LocationLights.Lights)
+        {
+            var t = lt.Type;
+            float g = lt.K * lt.Gain;
+            if (g < 0.02f) continue;
+            float d = lt.Pos.DistanceTo(at);
+            if (d > t.Range || d < 0.3f) continue;
+            float w = (t.Color.R + t.Color.G + t.Color.B) / 3f * g / Math.Max(t.Att0 + d * t.Att1 + d * d * t.Att2, 0.05f);
+            w *= 1f - Math.Clamp((d - 0.7f * t.Range) / (0.3f * t.Range), 0f, 1f);
+            if (w > bw) { bw = w; best = lt; }
+        }
+        k = Math.Clamp(bw / 0.5f, 0f, 1f) * LocationLamps.Eased;
+        return k > 0.08f ? best : null;
+    }
+
+    /// <summary>Rays from the body to the lamp: no shadow from a lamp behind a wall / a beam (the share of the body the lamp sees, smoothed).</summary>
+    void UpdateLampShading(Vector3 feet, float dt)
+    {
+        var space = GetWorld3D()?.DirectSpaceState;
+        if (space == null) return;
+        float seen = 0f;
+        for (int i = 0; i < 5; i++)
+        {
+            var from = feet + new Vector3(0f, CharacterView.CharHeight * (0.15f + 0.17f * i), 0f);
+            var to = lampAt + (from - lampAt).Normalized() * 0.35f;                 // stop short of the lamp's own cage / bracket
+            var q = PhysicsRayQueryParameters3D.Create(from, to);
+            q.HitBackFaces = false;
+            if (space.IntersectRay(q).Count == 0) seen += 0.2f;
+        }
+        lampSeen += Math.Clamp(seen - lampSeen, -dt, dt);
     }
 
     /// <summary>Ten rays from the body to the light: the part of the body in the sun; in the shade the shadow weakens to 0.2 (shading moves by one per second).</summary>
