@@ -43,7 +43,7 @@ Where each line ends, what is unreachable and what is tested: [docs/QUEST_LINES.
 | `prison_plus` | longer jail term, cell actions, court at the execution yard, mutiny and leaving officers ([docs/PRISON_PLUS.md](docs/PRISON_PLUS.md)) |
 | `sea_weather` | changing wind with gusts, heeling, fog |
 | `sea_survivors` | survivors in the water after a ship sinks |
-| `sea_lights` | ship lanterns at night, flames from the cannons, torches on boarding decks, the ability "put out the lights" (stealth, worse aim) |
+| `sea_lights` | ship lanterns at night, flames from the cannons, torches on boarding decks, a darker night at sea, the ability "put out the lights" (stealth, worse aim) |
 | `ship_cosmetics` | ship detail constructor at the shipyard: hull (waterline, sides, rail), masts, yards, sails (colour sliders), flag |
 
 How to write one: [docs/MODDING.md](docs/MODDING.md); template: `tools/new_mod.ps1`.

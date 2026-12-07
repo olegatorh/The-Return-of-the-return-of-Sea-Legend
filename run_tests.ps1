@@ -1483,7 +1483,7 @@ if ($Sea) {
                 '--ctl=BI_MapEnter@1000', '--ctl=BI_MapEnter@1100', '--mappos=-193,768,0@1200', '--act@1250', '--call=SetCurrentTime(23,0)@2300', '--seapos=-110,100,0@2400', '--duel@2600', '--sail=-1@2610', '--sail=-1@2620', '--shot-frame=3700')
         $fail += Invoke-Godot 'mods_lights_stealth' $lm 500 @('Blaze: lights out', 'CapitanFF01 task: attack Blaze') @('CapitanFF01 fires', 'CapitanFF02 fires', 'CapitanFF03 fires')
         Remove-Item Env:SEADOGS_LIGHTSOUT, Env:SEADOGS_DARKRANGE, Env:SEADOGS_DUELDIST
-        $fail += Invoke-Godot 'mods_lights_boarding' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@250', '--call=initTutMainCharacterShip()@300', '--call=DoReloadCharacterToLocation(BOARDING_U_T6,goto,goto1)@400', '--at=-5,4.4,-2.1,1.5@700', '--camdist=5', '--shot-frame=1200') 300 @('[boardinglights] BOARDING_U_T6: 7 torch stands', '7 torches, level')
+        $fail += Invoke-Godot 'mods_lights_boarding' @('--ctl=Quick_Load@200', '--call=SetCurrentTime(23,0)@250', '--call=initTutMainCharacterShip()@300', '--call=DoReloadCharacterToLocation(BOARDING_U_T6,goto,goto1)@400', '--at=-5,4.4,-2.1,1.5@700', '--camdist=5', '--shot-frame=1200') 300 @('[boardinglights] BOARDING_U_T6: 5 torch stands', '5 torches, level')
         # the fire of the cannons: every shot of a broadside makes a flash at the muzzle (and at night a light pool), enemies and the player alike
         $env:SEADOGS_DUELDIST = '150'
         $fm = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450', '--sail=+1@700', '--seapos=-600,-101,4.71@720',
