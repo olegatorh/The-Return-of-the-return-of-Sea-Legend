@@ -11,13 +11,15 @@ public static class ShipLooks
 {
     public static readonly (string name, string value)[] Hulls =
     {
-        ("Без фарби (оригінал)", ""), ("Чорний", "70,70,78"), ("Червоний", "205,95,80"), ("Синій", "95,135,215"),
-        ("Білий", "240,236,222"), ("Зелений", "100,170,110"), ("Жовтий", "235,200,100"), ("Бордовий", "150,60,70"),
+        // muted pigments of the age (ochre, red lead, indigo, verdigris, tar): a shade over the planks, never a flat neon or pure black
+        ("Без фарби (оригінал)", ""), ("Смолений борт", "88,76,66"), ("Червона вохра", "170,92,70"), ("Морський синій", "72,98,138"),
+        ("Слонова кістка", "222,212,186"), ("Мохово-зелений", "98,122,86"), ("Жовта вохра", "205,170,100"), ("Бордо", "122,60,64"),
     };
     public static readonly (string name, string value)[] Sails =
     {
-        ("Без змін (оригінал)", ""), ("Чорні", "60,60,66"), ("Червоні", "215,85,75"), ("Сині", "100,140,220"),
-        ("Жовті", "240,205,95"), ("Зелені", "120,185,120"), ("Кремові", "235,220,185"),
+        // cloth of the age: undyed flax, bleached canvas, ochre, faded red, indigo, moss, grey, tarred
+        ("Без змін (оригінал)", ""), ("Небілений льон", "228,210,172"), ("Біле полотно", "246,242,230"), ("Вохристі", "214,176,118"),
+        ("Вицвілі червоні", "192,98,82"), ("Індиго", "98,124,172"), ("Мохові", "128,152,108"), ("Смолені", "92,86,80"),
     };
     // the atlas flagall.tga: 8 tiles of one row; 6 and 7 are empty
     public static readonly (string name, string value)[] Flags =
@@ -37,7 +39,7 @@ public static class ShipLooks
         new[] { ("Стандартні (оригінал)", ""), ("Прості білі", "white") }.Concat(Emblems.Select((n, i) => (n, "e" + i))).ToArray();
 
     /// <summary>The attributes of a ship the mod keeps (Ship.&lt;name&gt;): colours of the hull as a whole and of its zones, of the masts and yards, of the sails, the flag tile and the waterline.</summary>
-    public static readonly string[] Attrs = { "modHull", "modHullLow", "modHullTop", "modRail", "modMasts", "modYards", "modSails", "modFlag", "modWL" };
+    public static readonly string[] Attrs = { "modHull", "modHullLow", "modHullTop", "modRail", "modMasts", "modYards", "modSails", "modFlag", "modWL", "modDeck", "modGuns", "modPorts" };
 
     /// <summary>The parts of the "Paint" tab: tag of the controls, ship attribute, caption, a hint line.</summary>
     public static readonly (string tag, string attr, string caption, string hint)[] Parts =
@@ -49,20 +51,36 @@ public static class ShipLooks
         ("MAST", "modMasts", "Щогли", "Щогли й бушприт"),
         ("YARD", "modYards", "Реї", "Без окремого кольору реї мають колір щогл"),
         ("SAILS", "modSails", "Вітрила", "Колір тканини"),
+        ("DECK", "modDeck", "Палуба", "Відтінок дощок палуби (текстура лишається)"),
+        ("GUNS", "modGuns", "Гармати", "Відтінок стволів і лафетів"),
+        ("PORTS", "modPorts", "Віконця", "Рами гарматних портів у борту"),
     };
 
     public static readonly (string name, string value)[] LowPresets =
     {
-        ("Без фарби (оригінал)", ""), ("Смола", "45,45,50"), ("Мідь", "215,135,95"), ("Мідянка", "90,170,150"), ("Бордовий", "150,60,70"), ("Синій", "95,135,215"), ("Чорний", "70,70,78"), ("Білий", "240,236,222"),
+        ("Без фарби (оригінал)", ""), ("Смола", "84,74,66"), ("Мідна обшивка", "205,132,96"), ("Мідянка", "100,152,136"), ("Бордо", "122,60,64"), ("Темно-синій", "70,92,128"), ("Охра", "190,150,95"), ("Світла сосна", "212,182,140"),
     };
     public static readonly (string name, string value)[] WoodPresets =
     {
-        ("Без змін (оригінал)", ""), ("Темне дерево", "100,70,45"), ("Горіх", "150,105,65"), ("Світле дерево", "215,175,125"), ("Вибілене", "235,225,205"), ("Чорне", "45,42,45"), ("Червоне дерево", "160,70,55"), ("Синє", "80,110,170"),
+        ("Без змін (оригінал)", ""), ("Темний дуб", "112,82,58"), ("Горіх", "150,108,70"), ("Світла сосна", "214,178,130"), ("Вибілене сіллю", "220,208,188"), ("Смолені", "86,72,62"), ("Червоне дерево", "158,84,64"), ("Оливкове", "118,120,84"),
+    };
+    // the deck, the guns and the gun ports keep the texture of the model (planks, brass, wear) and get a shade over it (the value multiplies the original colours)
+    public static readonly (string name, string value)[] DeckPresets =
+    {
+        ("Без змін (оригінал)", ""), ("Темний дуб", "150,122,98"), ("Горіх", "190,150,112"), ("Світла сосна", "255,236,205"), ("Вибілена сіллю", "232,226,214"), ("Смолена", "120,98,80"), ("Червоне дерево", "225,150,120"), ("Сіра від моря", "190,192,190"),
+    };
+    public static readonly (string name, string value)[] GunPresets =
+    {
+        ("Без змін (оригінал)", ""), ("Чорне залізо", "92,92,96"), ("Темна бронза", "170,140,100"), ("Червона мідь", "240,160,130"), ("Начищена латунь", "255,226,150"), ("Сіре олово", "176,182,188"), ("Зелена патина", "130,180,160"), ("Воронована сталь", "100,110,128"),
+    };
+    public static readonly (string name, string value)[] PortPresets =
+    {
+        ("Без змін (оригінал)", ""), ("Червоні", "215,92,76"), ("Білі", "255,250,240"), ("Чорні", "78,76,76"), ("Сині", "96,130,190"), ("Жовта вохра", "232,190,110"), ("Зелені", "112,160,110"), ("Темний дуб", "140,112,88"),
     };
 
     public static (string name, string value)[] PresetsFor(string attr) => attr switch
     {
-        "modHullLow" => LowPresets, "modMasts" or "modYards" => WoodPresets, "modSails" => Sails, "modFlag" => Flags, "modWL" => Array.Empty<(string, string)>(), _ => Hulls,
+        "modHullLow" => LowPresets, "modMasts" or "modYards" => WoodPresets, "modDeck" => DeckPresets, "modGuns" => GunPresets, "modPorts" => PortPresets, "modSails" => Sails, "modFlag" => Flags, "modWL" => Array.Empty<(string, string)>(), _ => Hulls,
     };
 
     /// <summary>Waterline as a fraction of the side height (the attribute is a percent, 10..60, default 38 = the model origin).</summary>
@@ -169,10 +187,65 @@ public partial class ShipCosmeticsPage : Control
     Label vH = null!, vS = null!, vV = null!, vW = null!, lW = null!;
     bool settingSliders;
 
-    public ShipCosmeticsPage(Attr chr, Action onClose)
+    // ---- price: every part that is painted differently than when the page was opened costs its share of the ship's unit price (going back to the original is free)
+    readonly Func<int> money;                       // gold of the player
+    readonly Func<int, bool> pay;                   // takes the gold (the yard master gets it), false when it cannot
+    readonly int unit;                              // gold per part unit of this ship (by its class), already multiplied by the mod's PriceScale
+    readonly Dictionary<string, string> orig = new();
+    string origType = "", origNum = ""; bool origTorn;
+    Label priceLabel = null!;
+    Button okButton = null!;
+    static readonly Dictionary<string, float> Weight = new()
+    {
+        ["modHull"] = 1.5f, ["modHullLow"] = 1f, ["modHullTop"] = 1f, ["modRail"] = 0.5f, ["modMasts"] = 1f, ["modYards"] = 0.5f, ["modSails"] = 1.5f,
+        ["modDeck"] = 1f, ["modGuns"] = 1f, ["modPorts"] = 0.5f, ["modFlag"] = 0.5f, ["modWL"] = 0.5f, ["pattern"] = 1f,
+    };
+
+    public ShipCosmeticsPage(Attr chr, Action onClose, Func<int>? money = null, Func<int, bool>? pay = null, int unit = 0)
     {
         this.chr = chr; this.onClose = onClose;
+        this.money = money ?? (() => int.MaxValue); this.pay = pay ?? (_ => true); this.unit = unit;
         Name = "ShipCosmeticsPage";
+        foreach (var a in ShipLooks.Attrs) orig[a] = chr.Find("Ship." + a, false)?.Value ?? "";
+        origType = Player?.Find("Viper_SailsType", false)?.Value ?? ""; origNum = Player?.Find("Viper_SailsNum", false)?.Value ?? "";
+    }
+
+    /// <summary>Gold for the changes made since the page was opened (0 for none, or when the mod's PriceScale is 0).</summary>
+    public int Price()
+    {
+        float sum = 0;
+        foreach (var a in ShipLooks.Attrs)
+            if (Cur(a) is { Length: > 0 } now && now != orig[a] && Weight.TryGetValue(a, out float w)) sum += w;
+        string pat = Cur("pattern");
+        if (pat.Length > 0 && (origType != (Player?.Find("Viper_SailsType", false)?.Value ?? "") || origNum != (Player?.Find("Viper_SailsNum", false)?.Value ?? ""))) sum += Weight["pattern"];
+        return (int)Math.Round(sum * unit);
+    }
+
+    void UpdatePrice()
+    {
+        if (priceLabel == null) return;
+        int p = Price(), have = money();
+        priceLabel.Text = p == 0 ? "Без змін: безкоштовно" : $"Вартість: {Fmt(p)}  (у вас {Fmt(have)})";
+        priceLabel.AddThemeColorOverride("font_color", p > have ? new Color(1f, 0.45f, 0.4f) : Gold);
+        okButton.Text = p > 0 ? "Оплатити" : "Готово";
+    }
+
+    static string Fmt(int n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture).Replace(',', ' ');
+
+    /// <summary>Back to the look the ship had when the page was opened (Esc without paying).</summary>
+    void Revert()
+    {
+        foreach (var a in ShipLooks.Attrs) chr.Find("Ship." + a, true)!.Value = orig[a];
+        if (Player is { } pc) { pc.Find("Viper_SailsType", true)!.Value = origType; pc.Find("Viper_SailsNum", true)!.Value = origNum; }
+    }
+
+    void Pay()
+    {
+        int p = Price();
+        if (p > 0 && p > money()) { UpdatePrice(); priceLabel.Text = $"Не вистачає золота: потрібно {Fmt(p)}"; GD.Print($"[cosmetics] not enough gold: {p} needed, {money()} on hand"); return; }
+        if (p > 0 && !pay(p)) return;
+        GD.Print($"[cosmetics] paid {p} gold");
+        Close(false);
     }
 
     Attr? Player => SeaView.Current?.PlayerChar;
@@ -193,7 +266,7 @@ public partial class ShipCosmeticsPage : Control
         ZIndex = 50;
         Position = Vector2.Zero; Size = new Vector2(640, 480);
         MouseFilter = MouseFilterEnum.Ignore;
-        var panel = new Panel { Position = new Vector2(20, 46), Size = new Vector2(600, 420), MouseFilter = MouseFilterEnum.Stop, Name = "COS_PANEL" };
+        var panel = new Panel { Position = new Vector2(20, 46), Size = new Vector2(600, 432), MouseFilter = MouseFilterEnum.Stop, Name = "COS_PANEL" };
         var sb = new StyleBoxFlat { BgColor = new Color(0.03f, 0.06f, 0.26f, 1f), BorderColor = Frame };
         sb.SetBorderWidthAll(2);
         panel.AddThemeStyleboxOverride("panel", sb);
@@ -230,12 +303,15 @@ public partial class ShipCosmeticsPage : Control
         reset.Pressed += ResetAll;
         panel.AddChild(reset);
         var ok = MakeButton("Готово", 444, 376, 140, 32, "COS_OK");
-        ok.Pressed += Close;
-        panel.AddChild(ok);
+        ok.Pressed += Pay;
+        panel.AddChild(ok); okButton = ok;
+        priceLabel = Text("", 284, 410, 300, 16, Gold, 13, true); panel.AddChild(priceLabel);
         ShowTab(true);
         SelectPart(0);
         foreach (var (f, _, _) in EmblemFields) { Refresh(f); ShowCaption(f); }
         (rows["modHull"].FirstOrDefault(r => r.value == Cur("modHull")).b ?? ok).GrabFocus();
+        UpdatePrice();
+        GD.Print($"[cosmetics] price unit {unit}");
         GD.Print($"[cosmetics] page opened for {chr.Find("id", false)?.Value}: {Describe()}, preview {(preview != null ? "yes" : "no")}");
     }
 
@@ -259,8 +335,8 @@ public partial class ShipCosmeticsPage : Control
         for (int i = 0; i < ShipLooks.Parts.Length; i++)
         {
             var (tag, _, pc, _) = ShipLooks.Parts[i];
-            var b = MakeButton(pc.Split(' ')[0], 284 + i % 4 * 76, 136 + i / 4 * 30, 72, 26, "COS_PART_" + tag);
-            b.AddThemeFontSizeOverride("font_size", 13); b.AddThemeConstantOverride("outline_size", 2); b.ClipText = true;
+            var b = MakeButton(pc.Split(' ')[0] is "Підводна" ? "Низ" : pc.Split(' ')[0] is "Планшир" ? "Планш." : pc.Split(' ')[0], 284 + i % 5 * 61, 136 + i / 5 * 29, 58, 26, "COS_PART_" + tag);
+            b.AddThemeFontSizeOverride("font_size", 12); b.AddThemeConstantOverride("outline_size", 2); b.ClipText = true;
             int idx = i;
             b.Pressed += () => SelectPart(idx);
             paintTab.AddChild(b); partButtons.Add(b);
@@ -426,6 +502,7 @@ public partial class ShipCosmeticsPage : Control
         foreach (var f in rows.Keys) Refresh(f);
         foreach (var (f, _, _) in EmblemFields) ShowCaption(f);
         LoadSliders(); ShowColorCaption(PartAttr);
+        UpdatePrice();
         GD.Print($"[cosmetics] {chr.Find("id", false)?.Value}: reset");
     }
 
@@ -560,7 +637,8 @@ public partial class ShipCosmeticsPage : Control
             if (!fromSlider) LoadSliders();
             ShowColorCaption(field);
         }
-        GD.Print($"[cosmetics] {chr.Find("id", false)?.Value}: {field} = '{value}'{(field == "pattern" && torn ? " torn" : "")}");
+        UpdatePrice();
+        GD.Print($"[cosmetics] {chr.Find("id", false)?.Value}: {field} = '{value}'{(field == "pattern" && torn ? " torn" : "")}, price {Price()}");
     }
 
     /// <summary>The same attributes the original sail dialog sets on the player's character, so the script's procGetSailTextureData and old saves keep working.</summary>
@@ -575,8 +653,9 @@ public partial class ShipCosmeticsPage : Control
     /// <summary>Test hook of the interface scenarios: press a control of the page by name (COS_PART_MAST, COS_MAST_3, COS_H, COS_FLAG_3, COS_OK ...).</summary>
     public Control? Control(string name) => FindChild(name, true, false) as Control;
 
-    void Close()
+    void Close(bool revert = true)
     {
+        if (revert) Revert();
         IsOpen = false;
         preview = null;
         GD.Print($"[cosmetics] page closed: {Describe()}");

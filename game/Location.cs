@@ -58,6 +58,7 @@ public partial class LocationView : Node3D
         if (grassLog > 0f && (grassLog -= dt) <= 0f) GD.Print($"[grass] state location={Ent.Root.Get("id")?.Value} blades={grass?.BladeCount ?? 0} total={GrassView.Blades} indoor={Indoor}");
         LandFlags.Tick(it);
         LocationLamps.Tick(this, it, dt);
+        TickAutoGrass();
         IndoorLights.Tick(this, it, dt);
         NightGlow.Tick(this, dt);
         BoardingLights.Tick(this, it, dt);
@@ -170,7 +171,23 @@ public partial class LocationView : Node3D
         var g = new GrassView(it);
         if (!g.Load(ModelFile(name, ".grs"), tex)) { g.Free(); return false; }
         AddChild(g); grass = g;
+        if (autoGrass != null) { autoGrass.QueueFree(); autoGrass = null; autoGrassWait = 2; }       // rebuilt around the level's grass
         return true;
+    }
+
+    // AutoGrass: real blades on the green ground of the outdoor models, built a couple of frames after the last model (the level grass is known by then)
+    GrassView? autoGrass;
+    readonly List<Node3D> autoGrassModels = new();
+    int autoGrassWait = -1;
+    void TickAutoGrass()
+    {
+        if (autoGrassWait < 0 || --autoGrassWait > 0) return;
+        autoGrassWait = -1;
+        autoGrassModels.RemoveAll(m => !IsInstanceValid(m) || !m.IsInsideTree());
+        autoGrass?.QueueFree(); autoGrass = null;
+        if (autoGrassModels.Count == 0 || Indoor) return;
+        autoGrass = AutoGrass.Build(it, autoGrassModels, grass, null);
+        if (autoGrass != null) AddChild(autoGrass);
     }
 
     LocAnimals? animals;
@@ -267,6 +284,7 @@ public partial class LocationView : Node3D
             foreach (var c in node.GetChildren())
                 if (c is MeshInstance3D { Visible: true } mi && mi.Mesh != null && mi.Mesh.GetSurfaceCount() > 0) mi.CreateTrimeshCollision();
             shadowModels.Add(node); receivers = null;
+            if (AutoGrass.Enabled && !Indoor && !name.StartsWith("plan_", StringComparison.OrdinalIgnoreCase)) { autoGrassModels.Add(node); autoGrassWait = 2; }
         }
         lastModel = g;
         lastNode = node;

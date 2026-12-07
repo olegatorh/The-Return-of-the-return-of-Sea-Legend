@@ -10,8 +10,8 @@ namespace SeaDogs;
 
 /// <summary>
 /// The engine's "Animals" class (libs/animals, RESOURCE/INI/animals.ini; scripts: animals.c): seagulls circling over a point (location locators "seagull") or round the
-/// ship at sea, butterflies in the jungle. Messages: SEAGULLS_SHOW 77100 / HIDE 77101 / ADD 77103 "lfff", FISHSCHOOLS_SHOW 77106 / HIDE 77107 (fish live under the
-/// water surface, which this port draws opaque: nothing to show), BUTTERFLIES_SHOW 77108 / HIDE 77109.
+/// ship at sea, butterflies in the jungle. Messages: SEAGULLS_SHOW 77100 / HIDE 77101 / ADD 77103 "lfff", FISHSCHOOLS_SHOW 77106 / HIDE 77107 (FishSchools.cs: under the
+/// sea round the camera, and in harbour water), BUTTERFLIES_SHOW 77108 / HIDE 77109.
 /// </summary>
 public partial class AnimalsView : Node3D
 {
@@ -26,6 +26,7 @@ public partial class AnimalsView : Node3D
     ArrayMesh? wingMesh;
     ShaderMaterial? wingMat;
     readonly RandomNumberGenerator rng = new();
+    readonly FishSchools fish = new();
 
     // animals.ini [seagulls] (defaults of animals_defines.h)
     float gullRadius = 60, gullAngleSpeed = 30, gullHeight = 50, gullDistance = 100;
@@ -34,6 +35,7 @@ public partial class AnimalsView : Node3D
     public AnimalsView()
     {
         Name = "Animals";
+        AddChild(fish);
         rng.Randomize();
         string iniPath = GameAssets.Resource("INI\\animals.ini");
         var ini = File.Exists(iniPath) ? IniFile.Load(iniPath) : new IniFile();
@@ -57,13 +59,14 @@ public partial class AnimalsView : Node3D
                 break;
             case 77108: butterfliesOn = true; if (butterflies.Count == 0) SpawnButterflies(); break;
             case 77109: butterfliesOn = false; ClearButterflies(); break;
-            case 77106: case 77107: break;                                            // fish schools: below the water surface
+            case 77106: fish.SetSea(true); break;                                    // fish schools round the camera at sea (FishSchools.cs)
+            case 77107: fish.SetSea(false); break;                                   // hidden at sea; harbour schools still show in ports
         }
         return V.Int(1);
     }
 
     /// <summary>The class was deleted (DeleteAnimals): no flocks, nothing shown.</summary>
-    public void Clear() { seagullsOn = butterfliesOn = false; ClearGulls(); ClearButterflies(); }
+    public void Clear() { seagullsOn = butterfliesOn = false; ClearGulls(); ClearButterflies(); fish.SetSea(false); }
 
     void ClearGulls() { foreach (var g in gulls) g.Node.QueueFree(); gulls.Clear(); }
     void ClearButterflies() { foreach (var b in butterflies) b.Node.QueueFree(); butterflies.Clear(); }

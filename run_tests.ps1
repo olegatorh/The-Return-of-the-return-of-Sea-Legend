@@ -120,6 +120,13 @@ if ($Sea) {
         $b = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450',
                '--sail=+1@700', '--seapos=-600,-101,4.71@800', '--ctl=BI_MapEnter@1000', '--act@1250', '--shot-frame=2000')
         $fail += Invoke-Godot 'map' $b 300 @('[map] world map built', '[map] exit to sea at QuebradasCostillas')
+        # leaving the map just before midnight on a salary day: the map time stops at the exit, so no salary screen / crew mutiny reloads to the deck on top of the loading sea
+        $fail += Invoke-Godot 'map_salary' ($b[0..6] + @('--ctl=BI_MapEnter@1000', '--set=NullCharacter.SalayPayMonth=99@1100', '--set=worldMap.date.hourPerSec=0.01@1100', '--set=worldMap.date.hour=23@1100',
+                '--set=worldMap.date.min=59@1100', '--set=worldMap.date.sec=58@1100', '--key=Enter@1101', '--shot-frame=1500')) 300 @('[map] leaving: map time stopped') @('salary.ini', 'Sea Already Loaded')
+        # x10 must not carry over to the world map: the script resets the speed on leaving the sea (BattleInterface), Ctl.ClampSpeedForMap is the safety net at the map build; here the map starts at x1 even after x10 was set on the way
+        $fail += Invoke-Godot 'map_speed' ($b[0..6] + @('--sail=+1@700', '--seapos=-600,-101,4.71@800', '--ctl=BI_MapEnter@1000', '--call=SetTimeScale(10.0)@1030', '--shot-frame=1400')) 300 @('[map] world map built', '[main] TimeScale=1,')
+        # the mutiny from the world map (core patch core_patches/munity_deck.patch): the fantoms are made only when the deck is loaded (the callers wait 1 s, the port loads later) and the exit opens when they are dead
+        $fail += Invoke-Godot 'munity_deck' @('--load=debug_map_frigate@200', '--call=DoReloadFromWorldMapToLocation(Ship_deck,reload,locator2)@400', '--call=DoQuestCheckDelay(Munity_on_Ship,1.0)@401', '--dump=Characters[0].GenQuest.MunityStart@1500', '--shot-frame=1600') 300 @('quests_reaction.c: core (4/4 edits', 'MunityStart') @("can't teleportation character to <goto::>")
         # natural sea (docs/CHANGES_FROM_ORIGINAL.md 10.13): the wave field must not repeat (SEADOGS_WAVECORR: autocorrelation of the height field, 1.0 = lattice), calm and storm, plus a look at the foam / rain rings
         $env:SEADOGS_WAVECORR = '1'; $env:SEADOGS_SEACAM = '40,0.75,1.2'
         $wl = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300', '--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450', '--sail=+1@700', '--seapos=-1500,-1500,0@800')
@@ -1440,16 +1447,19 @@ if ($Sea) {
         Remove-Item Env:SEADOGS_FOG, Env:SEADOGS_PLAYERHP
         # cosmetics (the mod lives in the SHIPYARD, not at sea): the "Cosmetics" button of the ship menu opens the page, real clicks pick hull / sails / flag, the ship attributes are written
         $env:SEADOGS_MODS = 'ship_cosmetics'; $env:SEADOGS_MODCFG = ''
-        $yp = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@400', '--call=LaunchShipyard(#Esteban+Castillo)@500', '--key=Enter@560', '--mouse=COSMETICS_BUTTON@620',
-                '--mouse=COS_HULL_2@720', '--mouse=COS_PART_LOW@730', '--mouse=COS_LOW_2@735', '--mouse=COS_PART_MAST@740', '--mouse=COS_MAST_3@745', '--mouse=COS_PART_YARD@750', '--mouse=COS_YARD_1@752', '--mouse=COS_PART_SAILS@755', '--mouse=COS_SAILS_3@758',
-                '--mouse=COS_PART_HULL@760', '--mouse=COS_WL@762', '--mouse=COS_TAB_EMBLEM@765', '--mouse=COS_FLAG_6@768', '--mouse=COS_PAT_5@770', '--mouse=COS_TORN@780', '--dump=Characters[0].Viper_SailsType@800', '--dump=Characters[0].Viper_SailsNum@800', '--dump=Characters[0].Ship.modHull@800', '--dump=Characters[0].Ship.modHullLow@800', '--dump=Characters[0].Ship.modMasts@800', '--dump=Characters[0].Ship.modYards@800', '--dump=Characters[0].Ship.modSails@800', '--dump=Characters[0].Ship.modFlag@800', '--key=Escape@850', '--shot-frame=900')
-        $fail += Invoke-Godot 'yard_paint' $yp 200 @('[cosmetics] page opened', "modHull '205,95,80'", "modHull = '205,95,80'", "modHullLow = '215,135,95'", "modMasts = '215,175,125'", "modYards = '100,70,45'", "modWL = '", '[cosmetics] hull split into', "modSails = '100,140,220'", "modFlag = '3'", "pattern = 'e3' torn", 'Viper_SailsType = "torn"', 'Viper_SailsNum = "3"', 'modHull = "205,95,80"', 'modHullLow = "215,135,95"', 'modMasts = "215,175,125"', 'modYards = "100,70,45"', 'modFlag = "3"')
+        $yp = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@400', '--set=Characters[0].Money=100000@450', '--call=LaunchShipyard(#Esteban+Castillo)@500', '--key=Enter@560', '--mouse=COSMETICS_BUTTON@620',
+                '--mouse=COS_HULL_2@720', '--mouse=COS_PART_LOW@730', '--mouse=COS_LOW_2@735', '--mouse=COS_PART_MAST@740', '--mouse=COS_MAST_3@745', '--mouse=COS_PART_YARD@750', '--mouse=COS_YARD_1@752', '--mouse=COS_PART_SAILS@753', '--mouse=COS_SAILS_3@754',
+                '--mouse=COS_PART_DECK@756', '--mouse=COS_DECK_2@757', '--mouse=COS_PART_GUNS@758', '--mouse=COS_GUNS_1@759', '--mouse=COS_PART_PORTS@759', '--mouse=COS_PORTS_1@760', '--mouse=COS_PART_HULL@760', '--mouse=COS_WL@762', '--mouse=COS_TAB_EMBLEM@765', '--mouse=COS_FLAG_6@768', '--mouse=COS_PAT_5@770', '--mouse=COS_TORN@780', '--dump=Characters[0].Viper_SailsType@800', '--dump=Characters[0].Viper_SailsNum@800', '--dump=Characters[0].Ship.modHull@800', '--dump=Characters[0].Ship.modHullLow@800', '--dump=Characters[0].Ship.modMasts@800', '--dump=Characters[0].Ship.modYards@800', '--dump=Characters[0].Ship.modDeck@800', '--dump=Characters[0].Ship.modGuns@800', '--dump=Characters[0].Ship.modPorts@800', '--dump=Characters[0].Ship.modSails@800', '--dump=Characters[0].Ship.modFlag@800', '--mouse=COS_OK@850', '--dump=Characters[0].Money@870', '--shot-frame=900')
+        # unaffordable paint: the page stays open with a warning, Esc takes the paint back and costs nothing
+        $yq = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@400', '--set=Characters[0].Money=10@450', '--call=LaunchShipyard(#Esteban+Castillo)@500', '--key=Enter@560', '--mouse=COSMETICS_BUTTON@620', '--mouse=COS_HULL_2@720', '--mouse=COS_OK@740', '--dump=Characters[0].Ship.modHull@760', '--key=Escape@780', '--dump=Characters[0].Ship.modHull@800', '--dump=Characters[0].Money@810', '--shot-frame=850')
+        $fail += Invoke-Godot 'yard_paint_poor' $yq 200 @('not enough gold', 'modHull = "170,92,70"', 'modHull = ""', 'Money = "10"') @('[cosmetics] paid')
+        $fail += Invoke-Godot 'yard_paint' $yp 200 @('[cosmetics] page opened', "modHull '170,92,70'", "modHull = '170,92,70'", "modHullLow = '205,132,96'", "modMasts = '214,178,130'", "modYards = '112,82,58'", "modWL = '", '[cosmetics] hull split into', "modSails = '214,176,118'", "modDeck = '190,150,112'", "modGuns = '92,92,96'", "modPorts = '215,92,76'", "modFlag = '3'", "pattern = 'e3' torn", 'Viper_SailsType = "torn"', 'Viper_SailsNum = "3"', 'modHull = "170,92,70"', 'modHullLow = "205,132,96"', 'modMasts = "214,178,130"', 'modYards = "112,82,58"', 'modFlag = "3"')
         # the shipyard dialog no longer offers "change the sails" (it is on the cosmetics page now): 4 answers, answer 3 = ShipStock
         $yd = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@400', '--call=DoReloadCharacterToLocation(Muelle_shipyard,reload,reload1)@500', '--set=Characters[0].location.from_sea=Muelle_port@1250', '--set=Characters[#Esteban+Castillo].Dialog.CurrentNode=shipyard@1250', '--dialog=Esteban_Castillo@1300', '--answer=3@1400', '--shot-frame=1450')
         $fail += Invoke-Godot 'yard_dialog' $yd 200 @("answer 3 -> node 'ShipStock'")
         # the saved attributes paint the ship when the sea builds it (ShipBuilt hook); F7 no longer opens anything at sea
         $env:SEADOGS_SEACAM = '34,0.2,0.75'
-        $fail += Invoke-Godot 'yard_paint_sea' ($ms[0..1] + @('--set=Characters[0].Ship.modHull=205,95,80@310', '--set=Characters[0].Ship.modSails=100,140,220@310', '--set=Characters[0].Ship.modFlag=3@310') + $ms[2..($ms.Count - 1)] + @('--key=F7@1500', '--shot-frame=2600')) 300 @("hull '205,95,80', sails '100,140,220', flag '3'")
+        $fail += Invoke-Godot 'yard_paint_sea' ($ms[0..1] + @('--set=Characters[0].Ship.modHull=205,95,80@310', '--set=Characters[0].Ship.modSails=100,140,220@310', '--set=Characters[0].Ship.modFlag=3@310') + $ms[2..($ms.Count - 1)] + @('--key=F7@1500', '--shot-frame=2600')) 300 @('Blaze: look 205,95,80||||||100,140,220|3', 'hull split into')
         Remove-Item Env:SEADOGS_SEACAM, Env:SEADOGS_MODLOG
         # a prisoner captain who refuses to serve does not reconsider for a month (mods/sea_survivors overlay of Ransack_captain_dialog.c): the refusal date is stored, the second question gets the 'already answered' reply
         $env:SEADOGS_MODS = 'sea_survivors'; $env:SEADOGS_MODCFG = ''
@@ -1470,10 +1480,6 @@ if ($Sea) {
         $env:SEADOGS_MODS = 'sea_survivors'; $env:SEADOGS_MODCFG = 'sea_survivors.PickupLength=3;sea_survivors.CaptainServiceChance=1'; $env:SEADOGS_SURVIVORS_CAPTAIN = '1'; $env:SEADOGS_SURVIVORS_SINK = '1'; $env:SEADOGS_SURVIVORS_NEAR = '1'; $env:SEADOGS_PLAYERHP = '9000'
         $fail += Invoke-Godot 'mods_survivors' ($fg[0..($fg.Count - 4)] + @('--shot-frame=2000')) 400 @('survivors swim in the water, the captain among them', 'a sailor is taken aboard', 'a captain is taken aboard, outcome 4', '[mod] survivor: a sailor')
         Remove-Item Env:SEADOGS_SURVIVORS_CAPTAIN, Env:SEADOGS_SURVIVORS_SINK, Env:SEADOGS_SURVIVORS_NEAR, Env:SEADOGS_PLAYERHP
-        # ---- mod additional_quests, quest TavernHunt (mods/additional_quests/README.md); each quest of the mod is run alone (AqOnly: the other six switched off)
-        # Scenarios of the quest TavernHunt, in the style of the mods_* runs of run_tests.ps1 (inside `if ($Smoke -or $Sea)`, after the other mods_* runs).
-        # Test hooks of the quest (mods/additional_quests/scripts/tavern_hunt.c): TavHunt_TestDump, TavHunt_TestKill (the capture path: hit points 0 + evntQuestsCheck), TavHunt_TestPlace(isle),
-        # TavHunt_TestMoney, TavHunt_TestLocators. Days are advanced with AddDataToCurrent(0,0,N) (posts NextDay like a real day change).
         # sea_lights (mods/sea_lights): the lanterns of the ships at night, the ability "Put out the lights" through the REAL command menu (Enter, 6 = Ability, 1 = the item), the stealth (a ship that
         # does not notice the dark player does not shoot: the test range of the hook SEADOGS_DARKRANGE is 20 m, SEADOGS_LIGHTSOUT=1 puts the lights out by itself), the torches of an open boarding deck at night
         $env:SEADOGS_MODS = 'sea_lights'; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_PLAYERHP = '9000'
@@ -1493,6 +1499,10 @@ if ($Sea) {
         $fail += Invoke-Godot 'mods_lights_flash' $fm 500 @('muzzle flashes on', 'muzzle flash at', 'light pools)', 'Blaze fires 4 cannons')
         Remove-Item Env:SEADOGS_DUELDIST
         Remove-Item Env:SEADOGS_PLAYERHP
+        # ---- mod additional_quests, quest TavernHunt (mods/additional_quests/README.md); each quest of the mod is run alone (AqOnly: the other six switched off)
+        # Scenarios of the quest TavernHunt, in the style of the mods_* runs of run_tests.ps1 (inside `if ($Smoke -or $Sea)`, after the other mods_* runs).
+        # Test hooks of the quest (mods/additional_quests/scripts/tavern_hunt.c): TavHunt_TestDump, TavHunt_TestKill (the capture path: hit points 0 + evntQuestsCheck), TavHunt_TestPlace(isle),
+        # TavHunt_TestMoney, TavHunt_TestLocators. Days are advanced with AddDataToCurrent(0,0,N) (posts NextDay like a real day change).
         if (Test-Path "$root\saves\quicksave.sdsave") {
             $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODLOG = '1'; $env:SEADOGS_MODS = 'additional_quests'; $env:SEADOGS_MODCFG = (AqOnly 'TavernHunt')
             # 1. the whole dialog life of a job in the Antigua tavern (answer 4 of the main menu = "who is wanted?"): offer -> accept -> asked again = reminder (days left),
@@ -1731,10 +1741,10 @@ if ($Sea) {
                 $fail += Invoke-Godot 'yardord_nomod' ($yoPre + $yoOpen + @('--answer=5@1400', '--shot-frame=1450')) 200 @("answer 5 -> node 'exit'") @("node 'yo_start'", 'patched DIALOGS/Common_Shipyard.c')
         $env:SEADOGS_MODS = ''; $env:SEADOGS_MODCFG = ''; $env:SEADOGS_NOMODS = ''
         # ---- mod additional_quests, quest NightRun (mods/additional_quests/README.md): the madam of the Nevis brothel, a night delivery to a governor's bay
-        # The hero has a bad reputation (10), the daily roll is forced (NightRun_TestForce); the officiant answer l9 asks, l1 accepts; then the night landing in the bay of Antigua.
-        $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODLOG = '1'; $env:SEADOGS_MODS = 'additional_quests'; $env:SEADOGS_MODCFG = (AqOnly 'NightRun')
+        # The hero has a bad reputation (10), the daily roll is forced (NightRun_TestForce); the officiant answer first answer asks (l9 is created first), then the first answer accepts; then the night landing in the bay of Antigua.
+        $env:SEADOGS_NOMODS = ''; $env:SEADOGS_MODLOG = '1'; $env:SEADOGS_MODS = 'additional_quests'; $env:SEADOGS_MODCFG = (AqOnly 'NightRun' 'Force=0')
         $nrPre = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@250', '--set=Characters[0].location.from_sea=QC_port@256', '--set=Characters[0].reputation=10@260', '--call=NightRun_TestForce()@270',
-                   '--call=DoReloadCharacterToLocation(QC_brothel,reload,reload1)@300', '--dialog=QC_brothel_officiant@600', '--answer=9@700', '--answer=1@1400', '--call=NightRun_TestDump()@1500')
+                   '--call=DoReloadCharacterToLocation(QC_brothel,reload,reload1)@300', '--dialog=QC_brothel_officiant@600', '--answer=1@700', '--answer=1@1400', '--call=NightRun_TestDump()@1500')
         $fail += Invoke-Godot 'nightrun_offer' ($nrPre + @('--shot-frame=1600')) 200 @('night run: offer', 'night run: taken', "night run test: state 'run'")
         $fail += Invoke-Godot 'nightrun_night' ($nrPre + @('--call=SetCurrentTime(23,0)@1600', '--call=DoReloadCharacterToLocation(Ant_shore_01,reload,reload1)@1700', '--answer=1@2400', '--answer=1@2900', '--call=NightRun_TestDump()@3300', '--shot-frame=3400')) 250 @('night run: the agent waits', 'night run: delivered', "night run test: state ''")
         $fail += Invoke-Godot 'nightrun_day' ($nrPre + @('--call=SetCurrentTime(12,0)@1600', '--call=DoReloadCharacterToLocation(Ant_shore_01,reload,reload1)@1700', '--call=NightRun_TestDump()@2100', '--shot-frame=2200')) 200 @('night run: arrived by day', "night run test: state 'run'") @('night run: the agent waits')

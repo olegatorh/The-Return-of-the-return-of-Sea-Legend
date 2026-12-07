@@ -1,0 +1,46 @@
+@@ note: quest NightRun: the madam of the brothel in Nevis (QC_brothel_officiant, the officiant dialog is shared by all English taverns, the function answers "" for the others) offers a secret night delivery
+@@ file: DIALOGS/Eng_Officiant_dialog.c
+@@ find: NextDiag.TempNode = "first time";
+@@ occurrence: 1
+@@ insert-after:
+			if (AQ_On("NightRun") == 1)
+			{
+				if (NightRun_AskLink(npchar) != "")
+				{
+					Link.l9 = NightRun_AskLink(npchar);
+					Link.l9.go = "NightRun_ask";
+				}
+			}
+@@ find: case "Love_1":
+@@ insert-before:
+		case "NightRun_ask":
+			NightRun_Ask();
+			Dialog.Text = NightRun_Text(PChar.NightRun.key);
+			if (PChar.NightRun.key == "offer")
+			{
+				Link.l1 = NightRun_Text("accept");
+				Link.l1.go = "NightRun_accept";
+				Link.l2 = NightRun_Text("decline");
+				Link.l2.go = "NightRun_decline";
+			}
+			else
+			{
+				Link.l1 = NightRun_Text("thanks");
+				Link.l1.go = "exit";
+			}
+		break;
+
+		case "NightRun_accept":
+			NightRun_Accept();
+			Dialog.Text = NightRun_Text("accepted");
+			Link.l1 = NightRun_Text("thanks");
+			Link.l1.go = "exit";
+		break;
+
+		case "NightRun_decline":
+			NightRun_Decline();
+			Dialog.Text = NightRun_Text("declined");
+			Link.l1 = NightRun_Text("thanks");
+			Link.l1.go = "exit";
+		break;
+

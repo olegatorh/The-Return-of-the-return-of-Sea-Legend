@@ -24,6 +24,10 @@ uniform vec2 wind;
 uniform vec4 color;
 uniform float blend;
 uniform float keep;
+uniform bool has_roof = false;
+uniform sampler2D roof_tex : filter_nearest, repeat_disable;     // RainRoof: up to 4 surface heights per cell of the location
+uniform vec4 roof_map;                                             // x0, z0, cell, -
+uniform float roof_span = 12.0;
 varying float fade;
 void vertex() {
     vec3 b = COLOR.rgb;
@@ -35,9 +39,19 @@ void vertex() {
     vec3 world = vec3(w.x, cam.y + y * height - height * 0.35, w.y);
     if (UV.x > 0.5) world += vec3(-slant.x * len, len, -slant.y * len);      // the streak lies along the path of the drop
     fade = (1.0 - smoothstep(0.55, 1.0, length(w - cam.xz) / radius)) * blend * (1.0 - smoothstep(keep - 0.03, keep, COLOR.a));
+    if (has_roof) {
+        // under a roof, a deck, a ceiling (a surface above the drop within roof_span metres): no drop
+        ivec2 sz = textureSize(roof_tex, 0);
+        ivec2 c = ivec2(floor((vec2(w.x, w.y) - roof_map.xy) / roof_map.z));
+        if (c.x >= 0 && c.y >= 0 && c.x < sz.x && c.y < sz.y) {
+            vec4 hs = texelFetch(roof_tex, c, 0);
+            float y0 = cam.y + y * height - height * 0.35;
+            for (int k = 0; k < 4; k++) if (hs[k] > y0 + 0.1 && hs[k] < y0 + roof_span) fade = 0.0;
+        }
+    }
     VERTEX = (inverse(MODEL_MATRIX) * vec4(world, 1.0)).xyz;
 }
-void fragment() { ALBEDO = color.rgb; ALPHA = color.a * fade * (UV.x > 0.5 ? 0.45 : 1.0); }";
+void fragment() { if (fade <= 0.0) discard; ALBEDO = color.rgb; ALPHA = color.a * fade * (UV.x > 0.5 ? 0.45 : 1.0); }";
 
     // rings of the drops on the sea: world-fixed cells, each with its own expanding ring; the grid rides the same wave sum as the sea mesh
     static readonly string RingShader = @"
@@ -47,6 +61,10 @@ uniform float t;
 uniform float density;
 uniform vec3 cam;
 uniform vec3 col;
+uniform bool has_roof = false;
+uniform sampler2D roof_tex : filter_nearest, repeat_disable;     // RainRoof (see the rain shader): no rings under a pier, a deck, a floor
+uniform vec4 roof_map;
+uniform float roof_span = 12.0;
 uniform float wave_k[6];
 uniform float wave_w[6];
 uniform float wave_a[6];
@@ -78,6 +96,14 @@ void fragment() {
     float r = max(ring_layer(wp.xz, 1.3, 0.0, 0.0, density * 0.5), max(ring_layer(wp.xz, 1.85, 0.5, 31.0, density * 0.4), ring_layer(wp.xz, 2.9, 1.1, 67.0, density * 0.3) * 0.85));
     float a = r * 0.6 * (1.0 - smoothstep(16.0, 30.0, length(wp.xz - cam.xz)));
     if (a < 0.01) discard;
+    if (has_roof) {
+        ivec2 sz = textureSize(roof_tex, 0);
+        ivec2 c = ivec2(floor((wp.xz - roof_map.xy) / roof_map.z));
+        if (c.x >= 0 && c.y >= 0 && c.x < sz.x && c.y < sz.y) {
+            vec4 hs = texelFetch(roof_tex, c, 0);
+            for (int k = 0; k < 4; k++) if (hs[k] > wp.y + 0.15 && hs[k] < wp.y + roof_span) discard;
+        }
+    }
     ALBEDO = col; ALPHA = a;
 }";
 
@@ -129,12 +155,20 @@ void fragment() {
         AddChild(layer);
     }
 
+    /// <summary>The 3D effects and the screen layers (lightning flash, rain drops on the lens) off / on: CanvasLayers do not follow the node's Visible.</summary>
+    public void SetShown(bool shown)
+    {
+        Visible = shown;
+        foreach (var c in GetChildren()) if (c is CanvasLayer cl) cl.Visible = shown;
+    }
+
     static float F(Attr? a, string k, float def) => a?.Find(k, false)?.Value is { Length: > 0 } v ? Conv.ParseFloatPrefix(v) : def;
 
     /// <summary>Set by Main every frame: the active location is an interior (no environment.weather: tavern, house, shop, church, dungeon, cabin) - no rain, drops, splashes or flashes there.</summary>
     public bool Indoor;
     /// <summary>The active location object (null at sea); a change resets all rain effects at once, so a reload never shows residual rain frames.</summary>
     public object? LocKey;
+    bool underRoof; float roofLens = 1f;
     bool gradeSnap = true;
     object? lastLocKey; bool lastIndoor; string lastRainState = "";
 
@@ -193,11 +227,16 @@ void fragment() {
             rainMat.SetShaderParameter("t", time);
             rainMat.SetShaderParameter("blend", rainBlend);
             rainMat.SetShaderParameter("keep", rainKeep);
+            bool roof = !Indoor && RainRoof.Sync((LocKey as LocationView)?.Receivers());
+            rainMat.SetShaderParameter("has_roof", roof);
+            if (roof) { rainMat.SetShaderParameter("roof_tex", RainRoof.Texture); rainMat.SetShaderParameter("roof_map", RainRoof.Map); rainMat.SetShaderParameter("roof_span", RainRoof.Span); }
+            underRoof = roof && RainRoof.Covered(cam.GlobalPosition);
             rain.GlobalPosition = Vector3.Zero;
         }
         SyncRings(it, cam, rain != null && rainBlend > 0.01f);
         SplashSync(cam, dt, drops, rain != null && rainBlend > 0.05f);
-        LensSync(rain != null ? Math.Clamp(drops / 6000f, 0.12f, 0.6f) * rainBlend * 0.7f : 0f);
+        roofLens = Math.Clamp(roofLens + (underRoof ? -dt : dt) / 0.8f, 0f, 1f);      // the camera under a roof: the drops on the lens dry away
+        LensSync(rain != null ? Math.Clamp(drops / 6000f, 0.12f, 0.6f) * rainBlend * 0.7f * roofLens : 0f);
         RainbowSync(rainEnt, cam);
         { float hr = LocationLamps.Hour(it); NightGrade.Update(hr, Indoor, dt, gradeSnap); LocationLamps.UpdateEased(hr, dt, gradeSnap); gradeSnap = false; }
         TintSync(dt);
@@ -445,6 +484,9 @@ void fragment() {
         ringMat.SetShaderParameter("density", rainDensity * Math.Clamp(rainBlend, 0f, 1f));
         ringMat.SetShaderParameter("cam", cam.GlobalPosition);
         ringMat.SetShaderParameter("col", new Vector3(0.85f, 0.9f, 0.95f));
+        bool roof = !Indoor && RainRoof.Sync((LocKey as LocationView)?.Receivers());
+        ringMat.SetShaderParameter("has_roof", roof);
+        if (roof) { ringMat.SetShaderParameter("roof_tex", RainRoof.Texture); ringMat.SetShaderParameter("roof_map", RainRoof.Map); ringMat.SetShaderParameter("roof_span", RainRoof.Span); }
         ringMat.SetShaderParameter("wave_k", (float[])SeaWaves.K.Clone()); ringMat.SetShaderParameter("wave_w", (float[])SeaWaves.Phase.Clone());
         ringMat.SetShaderParameter("wave_a", (float[])SeaWaves.A.Clone()); ringMat.SetShaderParameter("wave_dir", (Vector2[])SeaWaves.Dir.Clone());
     }

@@ -96,6 +96,16 @@ public sealed partial class SunShadows : Node3D
         m.DiffuseMode = BaseMaterial3D.DiffuseModeEnum.Lambert;
         m.SpecularMode = BaseMaterial3D.SpecularModeEnum.Disabled;
         m.Roughness = 1f; m.MetallicSpecular = 0f; m.Metallic = 0f;
+        // relief from the texture itself (GameAssets.NormalMap): the sun term gets the grooves and bumps of the ground, walls and planks
+        if (m.HasMeta("rel") && !m.NormalEnabled && GameAssets.NormalMap(m.GetMeta("rel").AsString()) is { } nm)
+        {
+            m.NormalEnabled = true; m.NormalTexture = nm; m.NormalScale = 1f;
+        }
+        if (m.HasMeta("rel") && !m.HeightmapEnabled && GameAssets.HeightMap(m.GetMeta("rel").AsString()) is { } hm)
+        {
+            m.HeightmapEnabled = true; m.HeightmapTexture = hm; m.HeightmapScale = GameAssets.ParallaxScale;
+            m.HeightmapDeepParallax = true; m.HeightmapMinLayers = 8; m.HeightmapMaxLayers = 24;
+        }
     }
 
     /// <summary>A freshly built location model: its materials become shaded and its meshes cast shadows (ground layers, sea bottom, sky planes only receive).</summary>
@@ -111,5 +121,7 @@ public sealed partial class SunShadows : Node3D
                     if (mesh.SurfaceGetMaterial(i) is StandardMaterial3D sm && !plane && done.Add(sm)) MakeShaded(sm);
                 mi.CastShadow = plane ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On;
             }
+        int relief = 0; foreach (var m in done) if (m.NormalEnabled) relief++;
+        if (done.Count > 0) GD.Print($"[relief] {name}: {relief}/{done.Count} materials with a relief map");
     }
 }

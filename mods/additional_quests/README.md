@@ -1,11 +1,11 @@
 # Мод «Додаткові завдання» (`additional_quests`)
 
-Сім додаткових завдань в одному моді. Раніше це були сім окремих модів (`tavern_hunt`, `live_ransom`, `rescue_op`, `courier`, `yard_orders`, `tavern_duel`, `multi_convoy`); їхні старі id працюють як псевдоніми
+Вісім додаткових завдань в одному моді. Раніше це були сім окремих модів (`tavern_hunt`, `live_ransom`, `rescue_op`, `courier`, `yard_orders`, `tavern_duel`, `multi_convoy`); їхні старі id працюють як псевдоніми
 (`SEADOGS_MODS=tavern_hunt`, рядки у `saves/mods_state.ini`, `SEADOGS_MODCFG="tavern_hunt.Days=5"`). Технічний опис кожного завдання (що було в оригіналі, що робить порт, код, перевірка): `docs/CHANGES_FROM_ORIGINAL.md`, розділ 14.7.
 
 ## Вимикачі
 
-У `mod.ini` у `[config]` кожне завдання має вимикач: `TavernHunt`, `LiveRansom`, `RescueOp`, `Courier`, `YardOrders`, `TavernDuel`, `MultiConvoy` (`1` увімкнено, `0` вимкнено). Вимкнене завдання не пропонується,
+У `mod.ini` у `[config]` кожне завдання має вимикач: `TavernHunt`, `LiveRansom`, `RescueOp`, `Courier`, `YardOrders`, `TavernDuel`, `MultiConvoy`, `NightRun` (`1` увімкнено, `0` вимкнено). Вимкнене завдання не пропонується,
 його відповідей нема в оригінальних діалогах (тавернщика, губернатора, верфі, начальника порту, завсідника), діалог такий, як в оригіналі, а його частина рушія нічого не робить. Весь мод одразу: сторінка «Моди» в меню або `enabled = 0`.
 Вимикачі читаються при старті гри; не міняйте їх посеред виконання завдання.
 
@@ -146,11 +146,29 @@
 | `MultiConvoy.AbandonDistance` | 3000 | далі від флагмана (м) торговець вважається покинутим |
 | `MultiConvoy.AbandonSeconds` | 120 | якщо він так довго (с) далеко |
 
+## Нічна доставка (`NightRun`)
+Мадам борделю на Невісі (офіціантка `QC_brothel_officiant`, пункт у її меню) **рідко** пропонує таємну справу, але лише герою з дуже поганою (<= 30) або дуже доброю (>= 70) репутацією. Треба привезти кількох її дівчат губернаторові іншої колонії (Антигуа, Кюрасао, Форт-де-Франс, Кумана), висадити їх **лише вночі** (22:00-04:00) у бухті біля міста й передати довіреній людині губернатора. Часу дуже мало (5 днів). Удень у бухті нікого немає (повертайтеся вночі); по закінченні строку справу зірвано. Нагорода велика (близько 1100 за дівчину + 100 за ранг).
+
+| Ключ | Типово | Що означає |
+|---|---|---|
+| `NightRun` | 1 | вимикач завдання |
+| `NightRun.OfferChance` | 10 | імовірність у відсотках, що мадам сьогодні має справу (кидок раз на добу, лише при крайній репутації) |
+| `NightRun.Cooldown` | 20 | днів до нової справи після виконання чи провалу |
+| `NightRun.DeclineWait` | 3 | днів до нової пропозиції після відмови |
+| `NightRun.LowRep` / `NightRun.HighRep` | 30 / 70 | межі репутації: справа для <= LowRep або >= HighRep |
+| `NightRun.Days` | 5 | днів на всю справу |
+| `NightRun.NightFrom` / `NightRun.NightTo` | 22 / 4 | годинне вікно передачі (через північ) |
+| `NightRun.WomenMin` / `NightRun.WomenExtra` | 4 / 4 | дівчат: Min + випадкові 0..Extra |
+| `NightRun.PayPerGirl` / `NightRun.PayPerRank` | 1100 / 100 | плата за кожну дівчину і за кожен ранг героя |
+| `NightRun.RewardFactor` | 1.0 | множник нагороди |
+| `NightRun.Force` | -1 | тест: колонія 0..3 (-1: випадкова) |
+| `NightRun.t_*` | | усі тексти (українською; шаблони `{city} {gov} {women} {reward} {days} {from} {to} {left}`) |
+
 ## Як влаштовано
 
-* `scripts/additional_quests.c`: функція `AQ_On("<Завдання>")` (читає вимикач) і `AQ_Init`; по одному файлу скрипта на завдання (`tavern_hunt.c`, `live_ransom.c`, `rescue_op.c`, `courier.c`, `yard_orders.c`, `tavern_duel.c`, `multi_convoy.c`; кодування cp1251, крім ASCII-файлів).
+* `scripts/additional_quests.c`: функція `AQ_On("<Завдання>")` (читає вимикач) і `AQ_Init`; по одному файлу скрипта на завдання (`tavern_hunt.c`, `live_ransom.c`, `rescue_op.c`, `courier.c`, `yard_orders.c`, `tavern_duel.c`, `multi_convoy.c`, `night_run.c`; кодування cp1251, крім ASCII-файлів).
 * `patches/<завдання>_<файл>.patch`: правки оригінальних діалогів (`Common_Tavern.c`, `Common_govenor.c`, `Common_shipyard.c`, `portman_dialog.c`, `Habitue_dialog.c`, `blaze_dialog.c`) і `ITEMS/items.h`, `INTERFACE/items.c`, `SEA_AI/AIFantom.c`, `calendar.c`. Патчі лишаються накладеними й при `0`: вставку відповіді закрито умовою `if (AQ_On("<Завдання>") == 1)`
   у самому патчі або функцією, що повертає порожній результат. Єдині правки, що не залежать від вимикача й нічого не показують гравцю: `ITEMS_QUANTITY` 173 → 174 (порожній слот предметів) і функція `RescueOp_Msg` у `calendar.c`.
-* `PROGRAM/DIALOGS/TavernDuel_dialog.c`: діалог суперника дуелі.
+* `PROGRAM/DIALOGS/TavernDuel_dialog.c`: діалог суперника дуелі; `PROGRAM/DIALOGS/NightRun_dialog.c`: діалог агента губернатора (патчі `night_run_officiant.patch` для `Eng_Officiant_dialog.c`, `night_run_quests.patch` для `quests_reaction.c`).
 * Модулі рушія `RescueOp` і `ConvoyEscort` (`game/SeaModRescue.cs`, `game/SeaModConvoyEscort.cs`) читають свої вимикачі `RescueOp` і `MultiConvoy`.
-* Перевірка: `run_tests.ps1`, сценарії `mods_tavhunt_*`, `lr_*`, `mods_rescue_*`, `mods_courier_*`, `yardord_*`, `tduel_*`, `mods_convoy_*` (кожне завдання окремо; `*_off` вимкнений вимикач, `*_nomod` вимкнений весь мод) і `aq_all` / `aq_oldid`.
+* Перевірка: `run_tests.ps1`, сценарії `mods_tavhunt_*`, `lr_*`, `mods_rescue_*`, `mods_courier_*`, `yardord_*`, `tduel_*`, `nightrun_*`, `mods_convoy_*` (кожне завдання окремо; `*_off` вимкнений вимикач, `*_nomod` вимкнений весь мод) і `aq_all` / `aq_oldid`.

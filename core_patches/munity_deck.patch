@@ -1,0 +1,32 @@
+@@ note: port fix of the mutiny on the deck (hunger / slaves / salary), see docs/CHANGES_FROM_ORIGINAL.md. The original starts the mutiny 1 s after the reload from the world map, but the port loads the deck later,
+@@ note: so the fantoms had no locator ("can't teleportation character to <goto::>"), nobody came, the group check never fired and the exit from the deck (it needs quest.Munity = "Deads") never opened.
+@@ file: QUESTS/quests_reaction.c
+@@ find: case "Munity_on_Ship":
+@@ insert-after:
+            if (IsEntity(loadedLocation) != true || loadedLocation.id != "Ship_deck")
+            {
+                if (!CheckAttribute(pchar, "GenQuest.MunityWait")) pchar.GenQuest.MunityWait = 0;
+                pchar.GenQuest.MunityWait = sti(pchar.GenQuest.MunityWait) + 1;
+                if (sti(pchar.GenQuest.MunityWait) < 120)
+                {
+                    DoQuestCheckDelay("Munity_on_Ship", 0.5);
+                    break;
+                }
+            }
+            DeleteAttribute(pchar, "GenQuest.MunityWait");
+            pchar.GenQuest.MunityCount = 0;
+@@ find: sld = SetFantomDefenceForts("goto", "", PIRATE, LAI_GROUP_TmpEnemy);
+@@ insert-after:
+                    if (sld.location.locator != "") pchar.GenQuest.MunityCount = sti(pchar.GenQuest.MunityCount) + 1;
+@@ find: sld = SetFantomSlaves("goto", "", LAI_GROUP_TmpEnemy);
+@@ insert-after:
+                    if (sld.location.locator != "") pchar.GenQuest.MunityCount = sti(pchar.GenQuest.MunityCount) + 1;
+@@ find: LAi_group_SetHearRadius(LAI_GROUP_TmpEnemy, 100.0);
+@@ insert-before:
+            if (sti(pchar.GenQuest.MunityCount) == 0)
+            {
+                DeleteAttribute(pchar, "GenQuest.MunityCount");
+                QuestComplete("Dead_Munity");
+                break;
+            }
+            DeleteAttribute(pchar, "GenQuest.MunityCount");

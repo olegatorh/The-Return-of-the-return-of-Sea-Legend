@@ -180,7 +180,7 @@ void fragment() {
             LocationLights.Lights.Add(light);
             st.Lamps.Add(new Lamp { Model = model, Halo = halo, HaloMat = hm, Pool = pn, PoolMat = pm, Light = light, Phase = Random.Shared.NextSingle() * 30f });
         }
-        GD.Print($"[boardinglights] {loc.Ent.Root.Get("id")?.Value}: {st.Lamps.Count} cabin lanterns on the walls from {cand.Count} free edges ({traced} traced, {soup.Count} wall triangles), first at {(chosen.Count > 0 ? chosen[0].wall.ToString("0.0") : "-")}");
+        GD.Print($"[boardinglights] {loc.Ent.Root.Get("id")?.Value}: {st.Lamps.Count} cabin lanterns on the walls from {cand.Count} free edges ({traced} traced, {soup.Count} wall triangles), at {string.Join("; ", chosen.Select(c => c.wall.ToString("0.0")))}");
     }
 
     /// <summary>The location's own geometry (the visible models, in the location's space) as a triangle soup for tracing; characters, effects and huge planes are left out.</summary>

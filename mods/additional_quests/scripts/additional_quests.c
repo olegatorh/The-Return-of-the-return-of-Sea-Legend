@@ -18,7 +18,7 @@ int AQ_On(string quest)
 void AQ_Init()
 {
 	Mod_Log("additional_quests: TavernHunt " + AQ_On("TavernHunt") + ", LiveRansom " + AQ_On("LiveRansom") + ", RescueOp " + AQ_On("RescueOp") + ", Courier " + AQ_On("Courier") +
-	        ", YardOrders " + AQ_On("YardOrders") + ", TavernDuel " + AQ_On("TavernDuel") + ", MultiConvoy " + AQ_On("MultiConvoy"));
+	        ", YardOrders " + AQ_On("YardOrders") + ", TavernDuel " + AQ_On("TavernDuel") + ", MultiConvoy " + AQ_On("MultiConvoy") + ", NightRun " + AQ_On("NightRun"));
 	if (AQ_On("LiveRansom") == 1) LiveRansom_Init();
 	if (AQ_On("Courier") == 1) Courier_Init();
 	if (AQ_On("YardOrders") == 1) ModYardOrders_Init();

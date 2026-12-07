@@ -64,6 +64,7 @@ public static class ModelFactory
                 arrays[(int)Mesh.ArrayType.Color] = cs;
                 lit = true;
             }
+            if (GameAssets.NormalMaps && m.Index != null) arrays[(int)Mesh.ArrayType.Tangent] = Tangents(verts, norms, uvs, m.Index);      // for the relief normal maps of the location textures (GameAssets.NormalMap, SunShadows.MakeShaded)
             var mesh = new ArrayMesh();
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
             if (!matCache.TryGetValue(o.Material, out var mat))
@@ -75,6 +76,39 @@ public static class ModelFactory
         }
         if (GameAssets.Prof) { TotalBuildMs += (System.Diagnostics.Stopwatch.GetTimestamp() - tB) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; BuildCount++; }
         return root;
+    }
+
+    /// <summary>Per-vertex tangents (Lengyel: accumulated per triangle from the UV derivatives, orthogonalised to the normal) in Godot's layout: xyz + the binormal
+    /// sign w, where Godot's binormal = cross(normal, tangent) * w points against dP/dv (as its MikkTSpace import stores it).</summary>
+    static float[] Tangents(Vector3[] p, Vector3[] n, Vector2[] uv, int[] idx)
+    {
+        int vc = p.Length;
+        var t = new Vector3[vc]; var b = new Vector3[vc];
+        for (int k = 0; k + 2 < idx.Length; k += 3)
+        {
+            int i0 = idx[k], i1 = idx[k + 1], i2 = idx[k + 2];
+            if (i0 >= vc || i1 >= vc || i2 >= vc) continue;
+            var e1 = p[i1] - p[i0]; var e2 = p[i2] - p[i0];
+            var d1 = uv[i1] - uv[i0]; var d2 = uv[i2] - uv[i0];
+            float det = d1.X * d2.Y - d2.X * d1.Y;
+            if (Math.Abs(det) < 1e-12f) continue;
+            float r = 1f / det;
+            var sd = (e1 * d2.Y - e2 * d1.Y) * r;          // dP/du
+            var td = (e2 * d1.X - e1 * d2.X) * r;          // dP/dv
+            t[i0] += sd; t[i1] += sd; t[i2] += sd;
+            b[i0] += td; b[i1] += td; b[i2] += td;
+        }
+        var res = new float[vc * 4];
+        for (int i = 0; i < vc; i++)
+        {
+            var nn = n[i].Normalized();
+            var tt = t[i] - nn * nn.Dot(t[i]);
+            if (tt.LengthSquared() < 1e-12f) tt = Math.Abs(nn.X) < 0.9f ? nn.Cross(Vector3.Right) : nn.Cross(Vector3.Up);
+            tt = tt.Normalized();
+            float w = nn.Cross(tt).Dot(-b[i]) < 0f ? -1f : 1f;
+            res[i * 4] = tt.X; res[i * 4 + 1] = tt.Y; res[i * 4 + 2] = tt.Z; res[i * 4 + 3] = w;
+        }
+        return res;
     }
 
     /// <summary>Bounding box of all mesh children (in the node's parent space).</summary>
@@ -119,7 +153,7 @@ public static class ModelFactory
         => index >= 0 && index < g.Materials.Count && string.Equals(g.Materials[index].Textures[0], "shadow.tga", StringComparison.OrdinalIgnoreCase);
 
     static readonly Vector3 ReliefSun = new Vector3(-0.45f, 0.75f, 0.35f).Normalized();
-    const float DetailMetres = 7f;
+    const float DetailMetres = 4.5f;          // was 7: a finer grain of the ground close up (port: more detail than the original's stretched texture)
     static readonly float DirtSoft = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_DIRT"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var dsf) ? dsf : 0.4f;      // contrast of the second-texture dirt overlay (1 = full)
     static readonly bool NoDetail = System.Environment.GetEnvironmentVariable("SEADOGS_NODETAIL") != null;
     static readonly Dictionary<string, ImageTexture?> detailTex = new(StringComparer.OrdinalIgnoreCase);
@@ -142,11 +176,59 @@ public static class ModelFactory
             if (grey) for (int i = 0; i < d.Length; i += 4) { byte gl = (byte)(0.299f * d[i] + 0.587f * d[i + 1] + 0.114f * d[i + 2]); d[i] = d[i + 1] = d[i + 2] = gl; }      // no colour of its own: the dirt only darkens
             float mean = Math.Max(1f, sum / (3f * cnt)), k = 255f / mean;
             for (int i = 0; i < d.Length; i += 4) for (int c = 0; c < 3; c++) d[i + c] = (byte)Math.Clamp(255f + (d[i + c] * k - 255f) * soft, 0f, 255f);      // normalised to a mean of 1, then softened: only the fine grain, no dark blotches
+            if (!grey && GameAssets.NormalMaps && GameAssets.GroundRelief > 0f) Emboss(d, img.GetWidth(), img.GetHeight(), GameAssets.GroundRelief * 0.2f);
             var n = Image.CreateFromData(img.GetWidth(), img.GetHeight(), false, Image.Format.Rgba8, d);
             n.GenerateMipmaps();
             r = ImageTexture.CreateFromImage(n);
         }
         detailTex[ck] = r;
+        return r;
+    }
+
+    /// <summary>The ground grain lit by a fixed light from the upper left, baked into the detail (brightness = height): the clods and pebbles keep their volume
+    /// under clouds and in shade, where the sun-only normal map does nothing. Tiles (wraps).</summary>
+    static void Emboss(byte[] d, int w, int h, float k)
+    {
+        var l = new float[w * h];
+        for (int i = 0; i < l.Length; i++) l[i] = (0.299f * d[i * 4] + 0.587f * d[i * 4 + 1] + 0.114f * d[i * 4 + 2]) / 255f;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int xl = (x + w - 1) % w, xr = (x + 1) % w, yu = (y + h - 1) % h, yd = (y + 1) % h;
+                float gx = l[y * w + xr] - l[y * w + xl], gy = l[yd * w + x] - l[yu * w + x];
+                float f = Math.Clamp(1f + k * (-gx - gy) * 4f, 0.55f, 1.45f);
+                int o = (y * w + x) * 4;
+                for (int c = 0; c < 3; c++) d[o + c] = (byte)Math.Clamp(d[o + c] * f, 0f, 255f);
+            }
+    }
+
+    static readonly Dictionary<string, ImageTexture?> detailNorm = new(StringComparer.OrdinalIgnoreCase);
+    static ImageTexture? flatNormal;
+    static ImageTexture FlatNormal()
+    {
+        if (flatNormal != null) return flatNormal;
+        var img = Image.CreateEmpty(4, 4, false, Image.Format.Rgba8);
+        img.Fill(new Color(0.5f, 0.5f, 1f));
+        return flatNormal = ImageTexture.CreateFromImage(img);
+    }
+
+    /// <summary>A normal map of a detail texture's brightness (bump_land: the tiled grain of the ground).</summary>
+    static ImageTexture? DetailNormal(string file)
+    {
+        if (detailNorm.TryGetValue(file, out var t)) return t;
+        ImageTexture? r = null;
+        string? rel = GameAssets.FindTexture(file, null);
+        if (rel != null && GameAssets.Texture(rel) is { } src && src.GetImage() is { } img)
+        {
+            img = (Image)img.Duplicate();
+            if (img.IsCompressed()) img.Decompress();
+            img.ClearMipmaps();
+            img.Convert(Image.Format.L8);
+            img.BumpMapToNormalMap(GameAssets.GroundRelief);
+            img.GenerateMipmaps();
+            r = ImageTexture.CreateFromImage(img);
+        }
+        detailNorm[file] = r;
         return r;
     }
 
@@ -178,14 +260,21 @@ public static class ModelFactory
             if (rel != null)
             {
                 mat.AlbedoTexture = GameAssets.Texture(rel);
+                mat.SetMeta("rel", rel);                      // the texture path: SunShadows.MakeShaded looks up its relief normal map
                 if (GameAssets.HasAlpha(rel)) mat.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
                 if (System.Environment.GetEnvironmentVariable("SEADOGS_MATLOG") != null) Godot.GD.Print($"[mat] #{index} {file} -> {rel} alpha={GameAssets.HasAlpha(rel)} lit={lit} t1={g.Materials[index].Textures[1]} t2={g.Materials[index].Textures[2]} t3={g.Materials[index].Textures[3]}");
             }
             else Godot.GD.PrintErr("[model] texture not found: " + file);
             if (!NoDetail && lit && index >= 0 && index < g.Materials.Count && g.Materials[index].Textures[1] is { } dn && dn.StartsWith("bump_land", StringComparison.OrdinalIgnoreCase)
-                && !(file.Equals("shadow.tga", StringComparison.OrdinalIgnoreCase)) && DetailTexture(dn) is { } dt)
+                && !(file.Equals("shadow.tga", StringComparison.OrdinalIgnoreCase)) && DetailTexture(dn, 0.45f) is { } dt)
             {
                 mat.DetailEnabled = true; mat.DetailAlbedo = dt; mat.DetailBlendMode = BaseMaterial3D.BlendModeEnum.Mul; mat.DetailUVLayer = BaseMaterial3D.DetailUV.UV2;
+                // the ground's relief: a normal map of the same tiled detail (its colour is the lighting map, which has no texture grain to take a relief from).
+                // A detail normal needs the material's own normal mapping on: a flat one.
+                if (GameAssets.NormalMaps && GameAssets.GroundRelief > 0f && DetailNormal(dn) is { } dnm)
+                {
+                    mat.NormalEnabled = true; mat.NormalTexture = FlatNormal(); mat.NormalScale = 1f; mat.DetailNormal = dnm;
+                }
             }
             else if (!NoDetail && lit && index >= 0 && index < g.Materials.Count && g.Materials[index].Textures[1] is { } t1o && !t1o.StartsWith("bump_land", StringComparison.OrdinalIgnoreCase)
                 && !file.Equals("shadow.tga", StringComparison.OrdinalIgnoreCase) && DetailTexture(t1o, DirtSoft, true) is { } dt2)

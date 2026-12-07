@@ -141,7 +141,15 @@ void fragment() {
         byte[] d;
         try { d = File.ReadAllBytes(grsFile); }
         catch (Exception e) { GD.PrintErr($"[grass] {grsFile}: {e.Message}"); return false; }
-        if (d.Length < 28 || BitConverter.ToUInt32(d, 0) != 0x73737247u || BitConverter.ToUInt32(d, 4) != 0x312E3030u && BitConverter.ToUInt32(d, 4) != 0x30302E31u)
+        return LoadBytes(d, Path.GetFileName(grsFile), texName);
+    }
+
+    /// <summary>Engine block cells (floor of the block centre, engine x/z) that hold blades: AutoGrass leaves them alone.</summary>
+    public readonly HashSet<(int, int)> Covered = new();
+
+    /// <summary>The blades of a .grs file in memory (the file's or one made by AutoGrass).</summary>
+    public bool LoadBytes(byte[] d, string grsFile, string? texName)
+    {        if (d.Length < 28 || BitConverter.ToUInt32(d, 0) != 0x73737247u || BitConverter.ToUInt32(d, 4) != 0x312E3030u && BitConverter.ToUInt32(d, 4) != 0x30302E31u)
         { GD.PrintErr($"[grass] {grsFile}: bad id/version"); return false; }
         int miniX = BitConverter.ToInt32(d, 8), miniZ = BitConverter.ToInt32(d, 12);
         float startX = BitConverter.ToSingle(d, 16), startZ = BitConverter.ToSingle(d, 20);
@@ -163,6 +171,7 @@ void fragment() {
                 int o = 28 + (bz * miniX + bx) * 28;
                 int start = BitConverter.ToInt32(d, o), cnt = BitConverter.ToInt32(d, o + 4);
                 if (cnt <= 0) continue;
+                Covered.Add(((int)MathF.Floor(startX + bx + 0.5f), (int)MathF.Floor(startZ + bz + 0.5f)));
                 var num = new[] { cnt, BitConverter.ToInt32(d, o + 8), BitConverter.ToInt32(d, o + 12), BitConverter.ToInt32(d, o + 16) };
                 int key = (bz / Chunk) * cx + bx / Chunk;
                 if (!lists.TryGetValue(key, out var l)) lists[key] = l = new();
@@ -219,7 +228,7 @@ void fragment() {
             BladeCount += total;
         }
         Blades += BladeCount; LiveViews++;
-        GD.Print($"[grass] {Path.GetFileName(grsFile)}: {BladeCount} blades in {chunks.Count} chunks ({miniX}x{miniZ} blocks) texture={(string.IsNullOrWhiteSpace(texName) ? "Grass\\grass.tga" : texName)}");
+        GD.Print($"[grass] {grsFile}: {BladeCount} blades in {chunks.Count} chunks ({miniX}x{miniZ} blocks) texture={(string.IsNullOrWhiteSpace(texName) ? "Grass\\grass.tga" : texName)}");
         return true;
     }
 

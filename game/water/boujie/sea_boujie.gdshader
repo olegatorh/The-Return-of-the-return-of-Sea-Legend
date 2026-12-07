@@ -50,6 +50,8 @@ uniform float shore_gain = 1.0;
 uniform float debug_depth = 0.0;
 uniform vec3 far_hole = vec3(0.0, 0.0, -1.0);   // far plane only: x, z of the near mesh centre and its half size - the far sheet is cut out under the near mesh (no second sheet showing through the wave troughs)
 uniform float detail = 1.0;          // ripple strength (bump map + chop) for a close view
+uniform bool use_ssr = true;         // reflection of the screen (hills, piers, ships) over the sky box; SEADOGS_NOSSR=1 turns it off
+uniform float ssr_strength = 1.0;
 
 uniform vec3 shallow_color = vec3(0.12, 0.42, 0.45);
 global uniform float night_dark;     // NightGrade: the night light multiplier (1 by day)
@@ -217,6 +219,47 @@ void fragment() {
         float v = (wall + clamp(lv, 0.01, 0.99)) * 0.25;
         vec2 suv = vec2(clamp(u, 0.002, 0.998), v);
         refl = to_lin(mix(textureLod(sky_prev, suv, 1.5).rgb, textureLod(sky_tex, suv, 1.5).rgb, sky_mix)) * sky_color;
+    }
+    // reflection of what stands on the screen (hills, piers, ships, the hero): the original engine rendered the island and the ships into the sea reflection,
+    // a bay under hills showed the dark slopes, not the sunset sky. A short screen-space march along R; where it meets the depth buffer the screen colour is taken.
+    float ssr_k = 0.0;
+    vec3 ssr_col = vec3(0.0);
+    if (use_ssr && use_screen && dist < 600.0) {
+        vec3 Rr = normalize(vec3(R.x, max(R.y, 0.02), R.z));
+        float d = 0.6 + dist * 0.004;
+        vec2 last_uv = vec2(-1.0);
+        float last_behind = 0.0;
+        for (int i = 0; i < 28; i++) {
+            vec3 pw = wpos + Rr * d;
+            vec4 vp = VIEW_MATRIX * vec4(pw, 1.0);
+            vec4 cp = PROJECTION_MATRIX * vp;
+            if (cp.w <= 0.0) break;
+            vec2 uv = cp.xy / cp.w * 0.5 + 0.5;
+            if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+                // the ray left the screen: if the ground went on up to the screen edge there (a hill around the bay) and the ray was already low behind
+                // that ground's line, it would have met the hill off-screen - take the edge colour, a little weaker
+                if (uv.y < 0.0 && last_uv.x >= 0.0 && last_behind > 0.5) {      // only through the top edge (SCREEN_UV y = 0 is the top): a side exit would smear one column over the sea
+                    ssr_k = 0.75 * smoothstep(0.0, 0.1, min(last_uv.x, 1.0 - last_uv.x)) * (1.0 - smoothstep(350.0, 600.0, dist));
+                    ssr_col = textureLod(screen_texture, last_uv, 2.0).rgb / max(night_dark, 0.15);
+                }
+                break;
+            }
+            float raw = textureLod(depth_texture, uv, 0.0).r;
+            vec4 sv = INV_PROJECTION_MATRIX * vec4(uv * 2.0 - 1.0, lin > 0.5 ? raw : raw * 2.0 - 1.0, 1.0);
+            float sz = -sv.z / sv.w, rz = -vp.z;
+            float step_len = d * 0.18;
+            if (raw < 0.9999 && rz > sz && rz - sz < max(step_len * 2.5 + 0.5, sz * 0.25)) {
+                vec2 e = min(uv, 1.0 - uv);
+                ssr_k = smoothstep(0.0, 0.08, min(e.x, e.y)) * (1.0 - smoothstep(350.0, 600.0, dist));
+                ssr_col = textureLod(screen_texture, uv, 1.5).rgb / max(night_dark, 0.15);       // the screen is already night-darkened; col *= night_dark below
+                ssr_k = max(ssr_k, 0.75 * (1.0 - smoothstep(350.0, 600.0, dist)));
+                break;
+            }
+            last_uv = uv;
+            last_behind = raw < 0.9999 ? 1.0 : 0.0;      // geometry (not sky) under the ray's screen point
+            d += step_len;
+        }
+        refl = mix(refl, ssr_col, ssr_k * ssr_strength);
     }
 
     // body: deep water colour lit by the sun, with the grey ocean albedo texture as fine ripple shading

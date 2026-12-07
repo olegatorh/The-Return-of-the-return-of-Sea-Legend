@@ -54,3 +54,12 @@ Sea test recipe (from a save made in the town port): `--ctl=Quick_Load@200 --cal
 
 Env vars: `SEADOGS_BRDLOG=1` (boarding: spawn locator/heading `[brd] place`, per-second group/task/distance table), `SEADOGS_BRDCHECK=3,6` (+ `SEADOGS_BRDHUNT=loc8`) `[brdcheck]` idle-enemy counts, `SEADOGS_OLDTARGET=1` (old look-only target rule), `SEADOGS_TRACE=Func1,Func2` (log script calls), `SEADOGS_MATLOG`, `SEADOGS_DETECTLOG`, `SEADOGS_RIGLOG`, `SEADOGS_SOUNDLOG`.
 UI (override `settings.ini [ui]`): `SEADOGS_UISCALE=0.85` (interface screens, 1 = the original size), `SEADOGS_DIALOGSCALE=0.7`, `SEADOGS_NOUIBACK=1` (no animated TextureSequence background under the screens: the 3D scene shows).
+
+## Lighting gallery (owner review "good / not good" per scene)
+`powershell -ExecutionPolicy Bypass -File tools/light_gallery.ps1` renders fixed reference scenes (same place, camera, hour, mods every time;
+deck lanterns, captain's cabin, tavern, port day/night, sea day/night) off-screen and builds `light_gallery/sheet.png` (git-ignored):
+one row per scene, "approved | now". The owner answers by number ("3 - too dark, 5 - ok"); `-Approve [-Only 5]` makes the current pictures the
+approved ones, `-Only 1,4` re-renders some scenes, `-Env 'SEADOGS_OLDPOOLS=1'` renders an A/B of a switch, `-List` prints the scenes (~1.5 min per scene).
+New scene from a place the owner saw: in the game press **F8**; `reports/<time>/state.txt` has a `gallery:` line (hour, location, hero spot and heading,
+camera distance) ready to paste as `Args` of a new `$Scenes` entry (the reload locator is `reload1`; on ships use `goto,goto1` and add the
+`initTutMainCharacterShip()` call as the deck scenes do).

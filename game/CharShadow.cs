@@ -13,6 +13,8 @@ public sealed class ReceiverGrid
     static long Key(int cx, int cz) => ((long)cx << 32) ^ (uint)cz;
 
     public int Count => v.Count / 3;
+    /// <summary>All triangles, world space, 3 vertices each (RainRoof builds its map from them).</summary>
+    public IReadOnlyList<Vector3> Tris => v;
 
     public void Add(MeshInstance3D mi)
     {
@@ -157,7 +159,8 @@ void fragment() {
         l = l.Normalized();
         // port addition: at night next to a lamp the shadow is thrown by the lamp (away from it), not by the moon that the ceiling / the night hides
         float lampK = 0f;
-        var lamp = LampOn ? StrongestLamp(center, out lampK) : null;
+        if (LampOn && tick % 6 == 0) PickVisibleLamp(center);
+        var lamp = LampOn ? StrongestLamp(center, out lampK, hiddenLamps) : null;
         if (lamp == null) lampK = 0f;
         lampMix += ((lamp != null ? 1f : 0f) - lampMix) * Math.Min((float)delta * 4f, 1f);
         if (lamp != null) lampAt = lamp.Pos;
@@ -187,7 +190,8 @@ void fragment() {
         if (tick % interval == 0) vp.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         if (tick % 6 == 0) { UpdateShading(feet, l, (float)delta * 6f); if (lampMix > 0.01f) UpdateLampShading(feet, (float)delta * 6f); }
         // the lamp's shadow: as dense as the lamp is strong here, only while the lamp sees the body; mixed with the sun's as the lamp fades in / out
-        float dens = Density * shading * (1f - lampMix) + LampDensity * (0.35f + 0.65f * lampDens) * lampSeen * lampMix;
+        // a lamp the body does not fully see still leaves a faint shadow (0.25): the room round it is lit by that lamp
+        float dens = Density * shading * (1f - lampMix) + LampDensity * (0.6f + 0.4f * lampDens) * (0.25f + 0.75f * lampSeen) * lampMix;
         mat.SetShaderParameter("density", Debug ? 1f : dens);
         if (ShadowLog && owner.IsPlayer && tick % 120 == 0)
             GD.Print($"[charshadow] lamp {(lamp != null ? lamp.Type.Name + " d=" + lamp.Pos.DistanceTo(center).ToString("0.0") : "-")} k={lampK:0.00} mix={lampMix:0.00} seen={lampSeen:0.00} sun={shading:0.00} dir={l.X:0.00},{l.Y:0.00},{l.Z:0.00} density={dens:0.00}");
@@ -258,14 +262,14 @@ void fragment() {
     static bool LampOn => !LampOff && LocationLamps.Eased > 0.05f;
 
     /// <summary>The strongest burning lamp at the body (lights.ini attenuation x flicker x switch level), and its strength 0..1 there; null when none matters.</summary>
-    static LocationLights.PointLight? StrongestLamp(Vector3 at, out float k)
+    static LocationLights.PointLight? StrongestLamp(Vector3 at, out float k, HashSet<LocationLights.PointLight>? skip = null)
     {
         LocationLights.PointLight? best = null; float bw = 0f;
         foreach (var lt in LocationLights.Lights)
         {
             var t = lt.Type;
             float g = lt.K * lt.Gain;
-            if (g < 0.02f) continue;
+            if (g < 0.02f || (skip != null && skip.Contains(lt))) continue;
             float d = lt.Pos.DistanceTo(at);
             if (d > t.Range || d < 0.3f) continue;
             float w = (t.Color.R + t.Color.G + t.Color.B) / 3f * g / Math.Max(t.Att0 + d * t.Att1 + d * d * t.Att2, 0.05f);
@@ -274,6 +278,29 @@ void fragment() {
         }
         k = Math.Clamp(bw / 0.5f, 0f, 1f) * LocationLamps.Eased;
         return k > 0.08f ? best : null;
+    }
+
+    readonly HashSet<LocationLights.PointLight> hiddenLamps = new();
+
+    /// <summary>The lamps the chest does not see (a hearth's fire deep in its fireplace, a lamp behind a wall) are passed over for the next strongest one that it
+    /// sees (a tavern: the candle on the counter instead of the fire behind the chimney breast); when none is seen the strongest one stays.</summary>
+    void PickVisibleLamp(Vector3 center)
+    {
+        hiddenLamps.Clear();
+        var space = GetWorld3D()?.DirectSpaceState;
+        if (space == null) return;
+        var chest = center + new Vector3(0f, CharacterView.CharHeight * 0.2f, 0f);
+        for (int i = 0; i < 4; i++)
+        {
+            var lt = StrongestLamp(center, out _, hiddenLamps);
+            if (lt == null) break;
+            var to = lt.Pos + (chest - lt.Pos).Normalized() * 0.5f;
+            var q = PhysicsRayQueryParameters3D.Create(chest, to);
+            q.HitBackFaces = false;
+            if (space.IntersectRay(q).Count == 0) return;
+            hiddenLamps.Add(lt);
+        }
+        hiddenLamps.Clear();
     }
 
     /// <summary>Rays from the body to the lamp: no shadow from a lamp behind a wall / a beam (the share of the body the lamp sees, smoothed).</summary>

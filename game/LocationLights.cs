@@ -129,7 +129,7 @@ public static class LocationLights
             };
             l.CoronaNode = new MeshInstance3D
             {
-                Mesh = new QuadMesh { Size = SoftCorona ? new Vector2(t.CoronaSize * 1.1f, t.CoronaSize * 1.1f) : new Vector2(t.CoronaSize * 2f, t.CoronaSize * 2f) },
+                Mesh = new QuadMesh { Size = SoftCorona ? new Vector2(t.CoronaSize * 0.65f, t.CoronaSize * 0.65f) : new Vector2(t.CoronaSize * 2f, t.CoronaSize * 2f) },
                 MaterialOverride = l.CoronaMat,
                 Position = l.Pos,
                 Name = "Corona_" + t.Name,
@@ -196,8 +196,8 @@ public static class LocationLights
                     // a small warm halo with a bright yellow-orange core, not the star-burst; visible at ANY distance: no range cutoff, no distance fade (the old corona fell to 0 at coronaRange
                     // and was switched off beyond it: lamps "appeared" when the hero came closer). Far away the sprite grows a little so that it stays a visible point.
                     float aa = Math.Clamp(dev * l.Gain, 0f, 1f);
-                    l.CoronaMat.AlbedoColor = new Color(1f, 0.68f, 0.3f, aa * 0.8f);
-                    float far = Math.Max(1f, dist * 0.012f / Math.Max(t.CoronaSize * 1.1f, 0.2f));
+                    l.CoronaMat.AlbedoColor = new Color(1f, 0.68f, 0.3f, aa * 0.55f);          // 0.8 and 1.1 x coronaSize (2026-12-07): halos filled the cabins
+                    float far = Math.Max(1f, dist * 0.012f / Math.Max(t.CoronaSize * 0.65f, 0.2f));
                     l.CoronaNode.Scale = new Vector3(dev * far, dev * far, dev * far);
                     if (l.Gain > 0.01f) { cn++; cb += l.Gain; }
                     continue;
@@ -258,10 +258,23 @@ public static class LocationLights
             float h = Fl(r.Find("Sun.HeightAngle", false)?.Value, 0.8f), az = Fl(r.Find("Sun.AzimuthAngle", false)?.Value, 0f);
             dir = new Vector3(MathF.Cos(az) * MathF.Cos(h), MathF.Sin(h), -MathF.Sin(az) * MathF.Cos(h)).Normalized();
         }
-        else if (indoor) { amb = new Color(0.42f, 0.4f, 0.38f); sun = new Color(0.18f, 0.17f, 0.15f); dir = new Vector3(0.3f, 0.9f, 0.3f).Normalized(); }
+        // interiors: a warm, dimmer ambient (the rooms are lit by candles and the hearth; a neutral grey 0.42 made white shirts and faces pale grey next to
+        // orange walls) - the lamps (point lights, x IndoorCharK) carry the light
+        else if (indoor) { amb = IndoorAmb; sun = IndoorSun; dir = new Vector3(0.3f, 0.9f, 0.3f).Normalized(); }
         else { amb = new Color(0.9f, 0.9f, 0.9f); sun = new Color(0, 0, 0); dir = Vector3.Up; }
+        if (w == null && indoor != Indoor) Version++;
+        Indoor = w == null && indoor;
         if (amb != Ambient || sun != SunColor || dir != SunDir) { Ambient = amb; SunColor = sun; SunDir = dir; Version++; }
     }
+
+    static readonly bool OldIndoor = System.Environment.GetEnvironmentVariable("SEADOGS_OLDINDOOR") == "1";
+    static Color IndoorAmb => OldIndoor ? new Color(0.42f, 0.4f, 0.38f) : new Color(0.3f, 0.22f, 0.15f);
+    static Color IndoorSun => OldIndoor ? new Color(0.18f, 0.17f, 0.15f) : new Color(0.1f, 0.08f, 0.06f);
+    /// <summary>Strength of the lamps on the characters in interiors (the light pools no longer light the characters there: they are lit smoothly here).</summary>
+    public static float IndoorCharK => OldIndoor ? 1f : 1.5f;
+    public static float IndoorWrap => OldIndoor ? 0.35f : 0.15f;
+    /// <summary>The current scene is an interior without a weather (set by <see cref="SyncWeather"/>).</summary>
+    public static bool Indoor;
 }
 
 /// <summary>
@@ -290,20 +303,25 @@ uniform vec3 ambient = vec3(0.9);
 uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);
 uniform vec3 sun_color = vec3(0.0);
 uniform int nl = 0;
+uniform float wrap_min = 0.35;     // light on the side turned away from a lamp (interiors 0.15: the side away from the hearth falls into shade)
 uniform vec4 lpos[4];
 uniform vec4 lcol[4];
 uniform vec4 latt[4];
 varying vec3 wpos;
 varying vec3 wn;
+uniform float bump = 0.01;
+uniform float sharp = 0.6;
+" + ModelDetail.Glsl + @"
 void vertex() {
     wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
     wn = mat3(MODEL_MATRIX) * NORMAL;
 }
 void fragment() {
-    vec4 t = has_tex ? texture(tex, UV) : vec4(1.0);
+    vec4 t = has_tex ? sharp_tex(tex, UV, sharp) : vec4(1.0);
     if (scissor >= 0.0 && t.a < scissor) discard;
     vec3 n = normalize(wn);
-    vec3 lit = ambient + sun_color * max(dot(n, sun_dir), 0.0);
+    n = bump_normal(n, wpos, dot(t.rgb, vec3(0.299, 0.587, 0.114)), bump);       // folds, seams and buttons catch the light (ModelDetail)
+    vec3 lit = ambient * (0.9 + 0.2 * n.y) + sun_color * max(dot(n, sun_dir), 0.0);   // undersides (chin, sleeves, hem) a little darker: volume
     vec3 pl = vec3(0.0);
     for (int i = 0; i < 4; i++) {
         if (i >= nl) break;
@@ -314,7 +332,7 @@ void fragment() {
             // wrapped, smooth N.L (no hard terminator on the low-poly models) and a fade to the range instead of a cut
             float wrap = smoothstep(-0.6, 1.0, dot(n, d / dist));
             float edge = 1.0 - smoothstep(0.7 * lpos[i].w, lpos[i].w, dist);
-            pl += lcol[i].rgb * att * edge * (0.35 + 0.65 * wrap);
+            pl += lcol[i].rgb * att * edge * (wrap_min + (1.0 - wrap_min) * wrap);
         }
     }
     // soft knee on the strongest channel, the hue kept: a lantern next to a character does not blow the facing triangles out (nor bleach the warm light grey)
@@ -338,6 +356,7 @@ void fragment() {
         if (src.AlbedoTexture != null) m.SetShaderParameter("tex", src.AlbedoTexture);
         else m.SetShaderParameter("has_tex", false);
         if (src.Transparency == BaseMaterial3D.TransparencyEnum.AlphaScissor) m.SetShaderParameter("scissor", 0.5f);
+        if (ModelDetail.Off) { m.SetShaderParameter("bump", 0f); m.SetShaderParameter("sharp", 0f); }
         return m;
     }
 
@@ -366,6 +385,7 @@ void fragment() {
                     m.SetShaderParameter("ambient", new Vector3(a.R, a.G, a.B));
                     m.SetShaderParameter("sun_color", new Vector3(s.R, s.G, s.B));
                     m.SetShaderParameter("sun_dir", LocationLights.SunDir);
+                    m.SetShaderParameter("wrap_min", LocationLights.Indoor ? LocationLights.IndoorWrap : 0.35f);
                 }
             }
             int n = LocationLights.Lights.Count == 0 ? 0 : LocationLights.Pick(at + new Vector3(0, 1f, 0), pick, tmp);
@@ -376,7 +396,8 @@ void fragment() {
             {
                 var l = pick[i]; var t = l.Type;
                 pos[i] = new Vector4(l.Pos.X, l.Pos.Y, l.Pos.Z, t.Range);
-                col[i] = new Vector4(t.Color.R * l.K * l.Gain, t.Color.G * l.K * l.Gain, t.Color.B * l.K * l.Gain, 0);
+                float ik = LocationLights.Indoor ? LocationLights.IndoorCharK : 1f;
+                col[i] = new Vector4(t.Color.R * l.K * l.Gain * ik, t.Color.G * l.K * l.Gain * ik, t.Color.B * l.K * l.Gain * ik, 0);
                 att[i] = new Vector4(t.Att0, t.Att1, t.Att2, 0);
             }
             foreach (var m in mats)

@@ -218,6 +218,10 @@ public partial class Main : Node
         DialogView.LoadUiSettings(settings.Sections.TryGetValue("ui", out var uis) ? uis : null);       // settings.ini [ui] DialogScale
         XView.LoadUiSettings(uis);                                                                        // [ui] InterfaceScale
         SeaView.LoadAiGunSettings(gs);          // settings.ini [game] AIPartialFire / AIPartialMinReady
+        if (gs?.Get("NormalMaps") is { } nmv && nmv.Trim() == "0") GameAssets.NormalMaps = false;          // settings.ini [game] NormalMaps = 0: no relief maps on the location textures
+        if (gs?.Get("HdTextures") is { } hdt && hdt.Trim() == "0") GameAssets.HdTextures = false;          // settings.ini [game] HdTextures = 0: the original low-res textures
+        if (gs?.Get("AutoGrass") is { } agv && agv.Trim() == "0") AutoGrass.Enabled = false;          // settings.ini [game] AutoGrass = 0: only the level's own grass maps
+        if (gs?.Get("Parallax") is { } pxv && pxv.Trim() == "0") GameAssets.Parallax = false;          // settings.ini [game] Parallax = 0: relief only shaded, no depth
         if (gs?.Get("WaterShader") is { } wsh) SeaSurface.Boujie = !wsh.Trim().Equals("classic", StringComparison.OrdinalIgnoreCase);
         if (System.Environment.GetEnvironmentVariable("SEADOGS_WATER") is { } wenv) SeaSurface.Boujie = !wenv.Equals("classic", StringComparison.OrdinalIgnoreCase);
         if (float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_WAVESCALE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var wse)) SeaWaves.WaveScale = Math.Clamp(wse, 0.3f, 3f);       // tests: fixed sea state
@@ -235,6 +239,8 @@ public partial class Main : Node
                 GetWindow().Position = area.Position + new Vector2I(Math.Max(0, (area.Size.X - sz.X) / 2), Math.Max(0, (area.Size.Y - sz.Y) / 2));
             }
         }
+        // [video] ShowFps = 1 (default): the fps counter in the top-right corner (Ctrl+F11 toggles it); not in test screenshots
+        AddChild(new FpsCounter(System.Environment.GetEnvironmentVariable("SEADOGS_SHOWFPS") == "1" || !OS.GetCmdlineUserArgs().Any(a => a.StartsWith("--shot")) && !(settings.Sections.TryGetValue("video", out var vfs) && vfs.Get("ShowFps")?.Trim() == "0")));
         sea = new SeaView(host.It);
         AddChild(sea);
         sea.StartMods();
@@ -574,7 +580,7 @@ public partial class Main : Node
     {
         if (System.Environment.GetEnvironmentVariable("SEADOGS_KEYLOG") != null && e is InputEventKey { Pressed: true, Echo: false } kl)
             GD.Print($"[key] {kl.PhysicalKeycode} UiOpen={UiOpen} dialog={dialogView != null} sea={sea.Active} locs={locations.Count} focus={GetViewport().GuiGetFocusOwner()?.Name}");
-        if (e is InputEventKey { Pressed: true, Echo: false } fs && fs.PhysicalKeycode == Key.F11)       // full screen on / off
+        if (e is InputEventKey { Pressed: true, Echo: false, CtrlPressed: false } fs && fs.PhysicalKeycode == Key.F11)       // full screen on / off
         {
             var w = GetWindow();
             w.Mode = w.Mode == Window.ModeEnum.Fullscreen ? Window.ModeEnum.Windowed : Window.ModeEnum.Fullscreen;
@@ -781,6 +787,15 @@ public partial class Main : Node
             sb.AppendLine($"time: {DateTime.Now}, frames: {frames}, fps: {Engine.GetFramesPerSecond():0}");
             sb.AppendLine($"mode: sea={sea.Active} map={worldMap.Active} locations={locations.Count} dialog={dialogView != null} interfaceOpen={UiOpen}");
             sb.AppendLine($"player: location={pc?.Ent.Root.Get("location")?.Value} pos={pc?.PositionText()} fightMode={pc?.FightMode} hp={pc?.Ent.Root.Find("chr_ai.hp", false)?.Value}");
+            if (pc != null && locations.Count > 0)
+            {
+                // this view as a scene of tools/light_gallery.ps1 (and any test run): the hour, the location, the hero's spot and heading, the camera distance
+                var ci = System.Globalization.CultureInfo.InvariantCulture;
+                float tm = host.It.Globals.GetValueOrDefault("Environment").Val.Attr?.Get("time")?.Value is { } ts && float.TryParse(ts, System.Globalization.NumberStyles.Float, ci, out var tv) ? tv : 12f;
+                int hh = (int)tm, mm = (int)((tm - hh) * 60f);
+                sb.AppendLine(string.Format(ci, "gallery: --ctl=Quick_Load@200;--call=SetCurrentTime({0},{1})@250;--call=DoReloadCharacterToLocation({2},reload,reload1)@400;--at={3:0.00},{4:0.00},{5:0.00},{6:0.00}@700;--camdist={7:0.0};--shot-frame=1300",
+                    hh, mm, pc.Ent.Root.Get("location")?.Value, pc.X, pc.Y, pc.Z, pc.Heading, camDist));
+            }
             sb.AppendLine($"action hint: {G("g_ActiveActionName")}, InterfaceStates.Launched={host.It.Globals.GetValueOrDefault("InterfaceStates").Val.Attr?.Get("Launched")?.Value}");
             try
             {
@@ -920,9 +935,15 @@ public partial class Main : Node
                 if (c.Placed) host.It.FireEvent("CharacterUpdate", new List<V> { V.A(c.Ent.Root), V.Float(dt) });
         }
 
-        // world map
-        if (worldMap.Active && locations.Count == 0)
+        // world map. The sea's sky, fog dome, rain and HUD stay off while it is open: after loading a map save from a rainy night at sea they were left drawn
+        // over the map (nearly black screen with drops and the compass), since the sea branch below that hides or fades them never runs on the map
+        bool onMap = worldMap.Active && locations.Count == 0;
+        outdoor.Visible = !onMap; weatherFx.SetShown(!onMap);
+        if (onMap)
         {
+            sea.SuspendHud(true);
+            // the map camera has the scene environment without the sea's fog: a stormy or night fog of the last sea (thick, dark) covered the whole map
+            if (worldMap.Cam.Environment == null && OutdoorEnv.Current != null) { var me = (Godot.Environment)OutdoorEnv.Current.Duplicate(); me.FogEnabled = false; worldMap.Cam.Environment = me; }
             worldMap.TestTurn = 0f;
             foreach (var (f0, f1, dir) in moves) if (frames >= f0 && frames <= f1) worldMap.TestTurn = dir.X;
             worldMap.Tick(dt, dialogView == null && !UiOpen);

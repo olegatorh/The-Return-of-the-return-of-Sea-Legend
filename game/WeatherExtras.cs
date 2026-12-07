@@ -168,7 +168,7 @@ void fragment() {
                 var res = space.IntersectRay(PhysicsRayQueryParameters3D.Create(from, from + Vector3.Down * 80f));
                 if (res.Count > 0) p = (Vector3)res["position"];
             }
-            if (p == null) continue;
+            if (p == null || RainRoof.Covered(p.Value + Vector3.Up * 0.05f)) continue;      // under a roof, a deck, a ceiling (RainRoof): no splash
             sLive[slot] = true; sAge[slot] = 0f; sPos[slot] = p.Value;
         }
         for (int i = 0; i < SplashN; i++)

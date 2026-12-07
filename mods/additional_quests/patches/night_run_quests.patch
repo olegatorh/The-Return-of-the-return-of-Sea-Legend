@@ -1,0 +1,11 @@
+@@ note: quest NightRun: the quest condition "location" of the bay calls NightRun_Arrive (QuestComplete is the dispatcher of all win conditions)
+@@ file: QUESTS/quests_reaction.c
+@@ find:
+void QuestComplete(string sQuestName)
+{
+@@ insert-after:
+	if (sQuestName == "NightRun_Arrive")
+	{
+		NightRun_Arrive();
+		return;
+	}

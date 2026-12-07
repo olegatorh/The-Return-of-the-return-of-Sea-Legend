@@ -10,7 +10,7 @@ $godot = "$root\godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_wi
 $log = "$root\game\$LogName.log"
 Remove-Item $log, "$log.err" -ErrorAction SilentlyContinue
 $pos = if ($Visible) { @('--position', '320,180') } else { @('--audio-driver', 'Dummy') }      # hidden runs (a private Windows desktop) are also silent
-$gargs = @('--path', "`"$root\game`"") + $pos + @('--resolution', $Resolution) + @($Engine -split ' ' | Where-Object { $_ }) + @('--') + $ArgList + @("--shot=$ShotName")
+$gargs = @('--path', "`"$root\game`"") + $pos + @('--resolution', $Resolution) + @($Engine -split ' ' | Where-Object { $_ }) + @('--') + $ArgList + @($(if ($ShotName -match ' ') { "`"--shot=$ShotName`"" } else { "--shot=$ShotName" }))
 . "$PSScriptRoot\HiddenDesktop.ps1"
 $p = if ($Visible) { Start-Process $godot -ArgumentList $gargs -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru -NoNewWindow } else { Start-Hidden $godot $gargs $log "$log.err" }
 if (-not $p.WaitForExit($Timeout * 1000)) { $p.Kill(); Write-Host 'TIMEOUT' }

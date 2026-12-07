@@ -9,6 +9,7 @@ public static class LocationWater
     public static void PrepareSeabed(Node3D node)
     {
         if (!SeaSurface.Boujie || System.Environment.GetEnvironmentVariable("SEADOGS_NOSEABED") == "1") { node.Visible = false; return; }
+        Seabed = node;
         // The sea-bottom mesh reaches its highest point (the shoreline) exactly at the water plane; the piers' posts and the terrain start at that same height.
         // The location water used to sit at y = 0, i.e. up to a metre below the pier posts ("pier hangs over the water") - it is now raised to that level.
         float top = float.MinValue;
@@ -49,5 +50,7 @@ public static class LocationWater
     const float MinSurface = -0.2f, MaxSurface = 3f;
     /// <summary>Height of the water plane of the current land location (0 where it has no sea-bottom mesh).</summary>
     public static float SurfaceY;
+    /// <summary>The sea-bottom model of the current land location (harbour fish schools are placed over it; FishSchools.cs).</summary>
+    public static Node3D? Seabed;
     static float Level => SurfaceY;
 }
