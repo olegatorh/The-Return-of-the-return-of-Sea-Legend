@@ -13,6 +13,8 @@ public sealed class ReceiverGrid
     static long Key(int cx, int cz) => ((long)cx << 32) ^ (uint)cz;
 
     public int Count => v.Count / 3;
+    /// <summary>All triangles, world space, 3 vertices each (RainRoof builds its map from them).</summary>
+    public IReadOnlyList<Vector3> Tris => v;
 
     public void Add(MeshInstance3D mi)
     {
