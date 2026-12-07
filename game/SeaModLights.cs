@@ -105,11 +105,21 @@ public partial class SeaView
             if (lit != lastLit || pools != lastPools) { lastLit = lit; lastPools = pools; if (lit > 0 || prev > 0) Log($"{lit} lanterns glow, {pools} deck pools (lamp level {level:0.00}, {dark.Count} ship(s) dark)"); }
         }
 
+        readonly HashSet<ShipRt> broken = new();
+
         Set? SetOf(ShipRt s)
         {
             if (sets.TryGetValue(s, out var set) && GodotObject.IsInstanceValid(set.Root)) return set;
-            if (s.Node.GetChildCount() == 0) return null;
-            set = Build(s);
+            if (s.Node.GetChildCount() == 0 || broken.Contains(s)) return null;
+            try { set = Build(s); }
+            catch (Exception e)
+            {
+                // never retry every frame: a failing build added a new node and printed a stack trace per frame (the game froze, report 2026-12-07)
+                broken.Add(s);
+                foreach (var n in s.Node.GetChildren()) if (n.Name.ToString().StartsWith("ShipLights", StringComparison.Ordinal)) n.QueueFree();
+                Log($"no lanterns for {s.TypeName}: {e.GetType().Name} {e.Message}");
+                return null;
+            }
             sets.AddOrUpdate(s, set);
             return set;
         }
@@ -151,14 +161,15 @@ public partial class SeaView
                 }
             }
             if (!have) box = new Aabb(new Vector3(-s.Width / 2, -1, -s.Length / 2), new Vector3(s.Width, s.Height * 0.4f, s.Length));
-            var bowsprit = s.Masts.FirstOrDefault(m => m.Bowsprit);
-            var main = s.Masts.Where(m => !m.Bowsprit).OrderByDescending(m => m.Top).FirstOrDefault();
+            var masts = s.Masts.Where(m => GodotObject.IsInstanceValid(m.Node)).ToList();        // a shot-away mast is freed: its node must not be touched
+            var bowsprit = masts.FirstOrDefault(m => m.Bowsprit);
+            var main = masts.Where(m => !m.Bowsprit).OrderByDescending(m => m.Top).FirstOrDefault();
             // direction to the stern in the ship's space (along z): away from the bowsprit
             float sternSign = 1f;
             if (bowsprit != null && main != null) sternSign = main.Node.Position.Z >= bowsprit.Node.Position.Z ? 1f : -1f;
             else if (bowsprit != null) sternSign = bowsprit.Node.Position.Z >= box.GetCenter().Z ? -1f : 1f;
             float zStern = sternSign > 0 ? box.End.Z : box.Position.Z, zBow = sternSign > 0 ? box.Position.Z : box.End.Z;
-            float deckY = s.Masts.Count > 0 ? s.Masts.Where(m => !m.Bowsprit).Select(m => m.Node.Position.Y).DefaultIfEmpty(box.Position.Y + box.Size.Y * 0.5f).Max() : box.Position.Y + box.Size.Y * 0.5f;
+            float deckY = masts.Count > 0 ? masts.Where(m => !m.Bowsprit).Select(m => m.Node.Position.Y).DefaultIfEmpty(box.Position.Y + box.Size.Y * 0.5f).Max() : box.Position.Y + box.Size.Y * 0.5f;
             float hw = Math.Max(0.5f, box.Size.X * 0.5f);
             float L = Math.Abs(zStern - zBow);
             float sternZ = zStern - sternSign * L * 0.07f, bowZ = zBow + sternSign * L * 0.06f;
@@ -194,7 +205,7 @@ public partial class SeaView
             // a small lantern on every mast, on its aft side at about head height, hung on a short arm from the mast (no staffs on the deck; only the main mast's lantern lights a pool)
             float hm2 = 0.3f * scale, mastR = 0.22f * scale;
             var placed = new List<Vector3>();
-            foreach (var m in s.Masts.Where(m => !m.Bowsprit && main != null && m.Top > main.Top * 0.4f && Math.Abs(m.Node.Position.Z - (zStern + zBow) / 2f) < L * 0.42f).OrderBy(m => m.Node.Position.Y))       // the real masts (tall, inside the hull), not flagstaffs
+            foreach (var m in masts.Where(m => !m.Bowsprit && main != null && m.Top > main.Top * 0.4f && Math.Abs(m.Node.Position.Z - (zStern + zBow) / 2f) < L * 0.42f).OrderBy(m => m.Node.Position.Y))       // the real masts (tall, inside the hull), not flagstaffs
             {
                 var mp = m.Node.Position;
                 if (placed.Any(q => new Vector2(q.X - mp.X, q.Z - mp.Z).Length() < 1.5f)) continue;   // a topmast stands on its lower mast: one lantern per mast
