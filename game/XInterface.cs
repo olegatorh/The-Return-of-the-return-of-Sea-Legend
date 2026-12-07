@@ -300,7 +300,16 @@ public partial class XView : Control
             {
                 if (!GodotObject.IsInstanceValid(cl) || Math.Abs(cl.Position.Y + 2 - y) > 8 || cl.Position.X >= left || cl.HasMeta("aligned")) continue;
                 if (!cl.HasMeta("px0")) cl.SetMeta("px0", cl.GetThemeFontSize("font_size"));
-                cl.AddThemeFontSizeOverride("font_size", Fit(cl, cl.Text, (int)cl.GetMeta("px0"), Math.Max(30, left - cl.Position.X - 4)));
+                int fitted = Fit(cl, cl.Text, (int)cl.GetMeta("px0"), Math.Max(30, left - cl.Position.X - 4));
+                cl.AddThemeFontSizeOverride("font_size", Math.Min(fitted, cl.GetThemeFontSize("font_size")));
+                // the captions of one column (same collection, same x, same font) keep one size: the smallest any of them needed
+                foreach (var co in collectionLabels)
+                    if (co != cl && GodotObject.IsInstanceValid(co) && co.GetParent() == cl.GetParent() && Math.Abs(co.Position.X - cl.Position.X) < 2
+                        && co.GetThemeFontSize("font_size") > fitted && (co.HasMeta("px0") ? (int)co.GetMeta("px0") : co.GetThemeFontSize("font_size")) == (int)cl.GetMeta("px0"))
+                    {
+                        if (!co.HasMeta("px0")) co.SetMeta("px0", co.GetThemeFontSize("font_size"));
+                        co.AddThemeFontSizeOverride("font_size", fitted);
+                    }
             }
         }
     }
@@ -341,7 +350,7 @@ public partial class XView : Control
     {
         foreach (var c in GetChildren()) c.QueueFree();
         ctxHelp = null; locks.Clear(); lockSaved.Clear(); blinds.Clear(); preLockNode = "";
-        dynImages.Clear(); dynKeys.Clear(); snapped.Clear(); lastSnapExtra = new Vector2(-1, -1); nodes.Clear(); cmds.Clear(); strings.Clear(); strInfo.Clear(); frameRects.Clear(); spinners.Clear(); collectionStrings.Clear(); collectionLabels.Clear(); questTitleNode = null; questTextLabel = null;
+        dynImages.Clear(); dynKeys.Clear(); snapped.Clear(); lastSnapExtra = new Vector2(-1, -1); nodes.Clear(); cmds.Clear(); strings.Clear(); strInfo.Clear(); frameRects.Clear(); spinners.Clear(); collectionStrings.Clear(); collectionLabels.Clear(); fitHeight.Clear(); fitKey.Clear(); questTitleNode = null; questTextLabel = null;
     }
 
     static Color Argb(string? s, Color def)
@@ -425,6 +434,9 @@ public partial class XView : Control
                 if ((snap & 4) != 0) pos[2] = 680;
                 if ((snap & 8) != 0) pos[3] = 510;
             }
+            // vanilla+: a picture over the whole visible 4:3 area (the card table, the salary desk, the menu picture) is a background: it covers the wide screen;
+            // a frame over that area (CENTERBOUND of the menus) frames the whole window
+            if (snapFlags == 0 && type is "PICTURE" or "BOUNDER" && pos[0] <= -40 && pos[1] <= -30 && pos[2] >= 680 && pos[3] >= 510) snapFlags = 15;
             float[] snapBase = (float[])pos.Clone();
             Control? node = type switch
             {
@@ -441,7 +453,7 @@ public partial class XView : Control
                 "TITLE" => MakeTitle(P, pos),
                 "IMAGECOLLECTION" => MakeCollection(sec, P),
                 "FORMATEDTEXT" => P("videoName") != null ? MakeFormattedList(name, P, pos) : MakeFormatted(P, pos),
-                "VIDEO" => new Control { MouseFilter = MouseFilterEnum.Ignore },     // background video: not played
+                "VIDEO" => MakeVideo(P, pos),
                 "STRINGCOLLECTION" => MakeStringCollection(sec),
                 "LINECOLLECTION" => MakeLineCollection(sec),
                 "STATUSLINE" => MakeStatusLine(P, pos),
@@ -487,6 +499,7 @@ public partial class XView : Control
             }
         }
         AvoidButtons();
+        UnifyRows();
         if (main.Get("start") is { Length: > 0 } startNode) SelectNode(startNode.Trim());     // [MAIN] start = the node that is current when the screen opens
         GD.Print($"[xinterface] built {nodes.Count} nodes");
     }
@@ -665,6 +678,17 @@ public partial class XView : Control
         }
     }
 
+    /// <summary>VIDEO: the animated background of the screens (TextureSequence, see TextureSequenceView); SEADOGS_NOUIBACK=1 leaves it out (the 3D scene shows, as the port did before).</summary>
+    Control MakeVideo(Func<string, string?> P, float[] pos)
+    {
+        Control c = (System.Environment.GetEnvironmentVariable("SEADOGS_NOUIBACK") != "1" && P("sTexture") is { Length: > 0 } st ? TextureSequenceView.Create(st.Trim()) : null)
+            ?? new Control { MouseFilter = MouseFilterEnum.Ignore };
+        c.Position = new Vector2(pos[0], pos[1]);
+        c.Size = new Vector2(pos[2] - pos[0], pos[3] - pos[1]);
+        c.Modulate = Argb(P("color"), Colors.White);
+        return c;
+    }
+
     Control MakeBounder(Func<string, string?> P, float[] pos)
     {
         string g = P("groupName") ?? "ICONS";
@@ -806,8 +830,21 @@ public partial class XView : Control
             root.AddChild(lab);
             collectionStrings[key] = lab;
             collectionLabels.Add(lab);
+            lab.SetMeta("row", FormattableString.Invariant($"{root.GetInstanceId()}|{Math.Round(pos[1])}|{(BracedText(line, "font") ?? "").ToLowerInvariant()}|{scale}"));
         }
         return root;
+    }
+
+    /// <summary>Captions of one row of a string collection drawn with the same font and scale (the book's tab bar, table headers) keep one size: the
+    /// smallest that any of them was fitted to. Fitting each one alone gave a short caption the full size next to a long one shrunk to a third.</summary>
+    void UnifyRows()
+    {
+        foreach (var g in collectionLabels.Where(l => GodotObject.IsInstanceValid(l) && l.HasMeta("row") && l.Text.Trim().Length > 0).GroupBy(l => (string)l.GetMeta("row")))
+        {
+            if (g.Count() < 2) continue;
+            int min = g.Min(l => l.GetThemeFontSize("font_size"));
+            foreach (var l in g) l.AddThemeFontSizeOverride("font_size", min);
+        }
     }
 
     sealed partial class LinesDraw : Control
@@ -1013,13 +1050,41 @@ public partial class XView : Control
             ClipText = true,
         };
         float sc = Floats(P("fontScale"), 1)[0];
-        lab.AddThemeFontSizeOverride("font_size", FontPx(P("font") ?? "interface_normal", sc > 0 ? sc : 1f));
+        int px0 = FontPx(P("font") ?? "interface_normal", sc > 0 ? sc : 1f);
+        lab.AddThemeFontSizeOverride("font_size", px0);
         float ls = Floats(P("lineSpace"), 1)[0];
-        if (ls > 0) lab.AddThemeConstantOverride("line_spacing", Math.Max(0, (int)ls - FontPx(P("font") ?? "interface_normal", sc > 0 ? sc : 1f) - 4));
+        if (ls > 0) lab.AddThemeConstantOverride("line_spacing", Math.Max(0, (int)ls - px0 - 4));
         lab.AddThemeColorOverride("font_color", Plain(P("Color"), Colors.White));
         lab.AddThemeColorOverride("font_outline_color", Colors.Black);
         lab.AddThemeConstantOverride("outline_size", 2);
+        lab.SetMeta("px0", px0);
+        fitHeight.Add(lab);
         return lab;
+    }
+
+    /// <summary>Formatted texts wrap inside their box and are clipped there: a longer (Ukrainian) text lost its last lines. When the text or the box changes
+    /// the font shrinks (not below 10 px of the 640x480 layout) until all lines fit the box height.</summary>
+    readonly List<Label> fitHeight = new();
+    readonly Dictionary<Label, string> fitKey = new();
+
+    void FitHeights()
+    {
+        foreach (var lab in fitHeight)
+        {
+            if (!GodotObject.IsInstanceValid(lab) || !lab.IsVisibleInTree()) continue;
+            string key = lab.Text + "|" + lab.Size;
+            if (fitKey.TryGetValue(lab, out var k) && k == key) continue;
+            fitKey[lab] = key;
+            int px = (int)lab.GetMeta("px0");
+            if (lab.Text.Length > 0)
+            {
+                var f = lab.GetThemeDefaultFont();
+                int sp = lab.GetThemeConstant("line_spacing");
+                float H(int p) { var s = f.GetMultilineStringSize(lab.Text, lab.HorizontalAlignment, lab.Size.X, p); int lines = Math.Max(1, (int)Math.Round(s.Y / f.GetHeight(p))); return s.Y + sp * (lines - 1); }
+                while (px > 10 && H(px) > lab.Size.Y + 1) px--;
+            }
+            lab.AddThemeFontSizeOverride("font_size", px);
+        }
     }
 
     // ------------------------------------------------------------------ interface -> script
@@ -1178,18 +1243,33 @@ public partial class XView : Control
 
     readonly List<(Control node, int flags, float[] pos)> snapped = new();
     Vector2 lastSnapExtra = new(-1, -1);
+    float lastSnapScale = -1;
+
+    /// <summary>vanilla+: the 4:3 screens are shown at InterfaceScale (settings.ini [ui], 0.6 .. 1, env SEADOGS_UISCALE; 1 = the original size) of the window height
+    /// around its centre, so they sit in a 16:9 window with air around them; backgrounds and the bars that follow the screen edges still reach the edges.</summary>
+    public static float UiScale = 0.85f;
+
+    public static void LoadUiSettings(IniFile.Section? ui)
+    {
+        string? sc = System.Environment.GetEnvironmentVariable("SEADOGS_UISCALE") ?? ui?.Get("InterfaceScale");
+        if (float.TryParse(sc?.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var f)) UiScale = Math.Clamp(f, 0.6f, 1f);
+    }
 
     /// <summary>Nodes that follow the screen edges (bAbsoluteRectangle) stretch over the whole visible area of a wide window; backgrounds keep their proportions and cover it.</summary>
     void ApplySnaps()
     {
         var ex = UiLayout.Extra(this);
-        if (ex == lastSnapExtra) return;
-        lastSnapExtra = ex;
+        float s = Scale.X;
+        if (ex == lastSnapExtra && s == lastSnapScale) return;
+        lastSnapExtra = ex; lastSnapScale = s;
+        // the view is scaled around the centre of the 640x480 core (PivotOffset 320,240): a screen edge lies further out in its own coordinates
+        float X(float u) => 320 + (u - 320) / s;
+        float Y(float u) => 240 + (u - 240) / s;
         foreach (var (n, f, p) in snapped)
         {
             if (!GodotObject.IsInstanceValid(n)) continue;
-            float x1 = (f & 1) != 0 ? -40 - ex.X : p[0], y1 = (f & 2) != 0 ? -30 - ex.Y : p[1];
-            float x2 = (f & 4) != 0 ? 680 + ex.X : p[2], y2 = (f & 8) != 0 ? 510 + ex.Y : p[3];
+            float x1 = (f & 1) != 0 ? X(-40 - ex.X) : p[0], y1 = (f & 2) != 0 ? Y(-30 - ex.Y) : p[1];
+            float x2 = (f & 4) != 0 ? X(680 + ex.X) : p[2], y2 = (f & 8) != 0 ? Y(510 + ex.Y) : p[3];
             n.CustomMinimumSize = Vector2.Zero;
             n.Position = new Vector2(x1, y1); n.Size = new Vector2(x2 - x1, y2 - y1);
             if (n is TextureRect tr && f == 15) { tr.StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered; tr.ClipContents = true; }
@@ -1420,7 +1500,10 @@ public partial class XView : Control
     {
         TickGameTime(delta);
         Position = new Vector2(40, 30) + UiLayout.Extra(this);
+        PivotOffset = new Vector2(320, 240);
+        Scale = new Vector2(UiScale, UiScale);
         ApplySnaps();
+        FitHeights();
         foreach (var (c, speed) in spinners) c.Rotation += speed * (float)delta;
         // scripts change GameInterface.strings.<name> after the label was created (hero name, type, ...)
         bool noGoods = HoldHasNoGoods();

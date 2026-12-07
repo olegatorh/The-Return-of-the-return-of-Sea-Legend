@@ -22,7 +22,46 @@ public partial class DialogView : Control
     DialogFrame frame = null!;
     DialogHead head = null!;
     Control blocker = null!;
-    const float TextX = 35f, TextW = 570f, LineH = 26f;
+    const float LineH = 26f;
+    // the text column; the original's 35 / 570 in the 640 x 480 dialog. vanilla+: the original frame runs over the whole visible width, so the span of the frame
+    // and the text column follow the window's aspect
+    float TextX = 35f, TextW = 570f, spanL = -39f, spanR = 678f;
+    /// <summary>Size of the window (settings.ini [ui] DialogScale, 0.6 .. 1, env SEADOGS_DIALOGSCALE). The top part (head, name plank) shrinks towards the top edge,
+    /// the window body (text, answers) towards the bottom edge; both still span the whole width, so the layout of the original stays and only gets thinner.</summary>
+    public static float WideScale = 0.7f;
+    public static void LoadUiSettings(IniFile.Section? ui)
+    {
+        string? sc = System.Environment.GetEnvironmentVariable("SEADOGS_DIALOGSCALE") ?? ui?.Get("DialogScale");
+        if (float.TryParse(sc?.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var f)) WideScale = Math.Clamp(f, 0.6f, 1f);
+    }
+    // the top part (frame top, head, name) and the body (frame strips, text, answers, mouse blocker), each scaled towards its own screen edge
+    Control topPart = null!, bodyPart = null!;
+    DialogFrame frameTop = null!;
+    float appliedScale = 1f;
+
+    /// <summary>The frame runs from the left to the right edge of the visible area (dialog units; the original span is -39 .. 678), scaled by WideScale.</summary>
+    void UpdateSpan()
+    {
+        var ex = UiLayout.Extra(this);
+        float s = WideScale;
+        float vl = -40f - ex.X, vr = 680f + ex.X;
+        float l = vl - 1f, r = vl + (vr - vl) / s + 1f;
+        if (Math.Abs(l - spanL) < 0.5f && Math.Abs(r - spanR) < 0.5f && Math.Abs(s - appliedScale) < 0.001f) return;
+        spanL = l; spanR = r; appliedScale = s;
+        // scale about the top left / bottom left corner of the visible area (dialog units: the view sits at 40, 30 of the 720 x 540 canvas)
+        topPart.PivotOffset = new Vector2(vl, -30f - ex.Y); topPart.Scale = new Vector2(s, s);
+        bodyPart.PivotOffset = new Vector2(vl, 510f + ex.Y); bodyPart.Scale = new Vector2(s, s);
+        float dx = l + 39f;
+        TextX = 35f + dx; TextW = 570f + (r - l - 717f);
+        head.Position = new Vector2(31f + dx, 28f);
+        nameLabel.Position = new Vector2(168f + dx, 26f);
+        frame.SetSpan(l, r, TextX, TextW);
+        frameTop.SetSpan(l, r, TextX, TextW);
+        relayout = Math.Max(relayout, 1);
+    }
+
+    /// <summary>Font size: a smaller window gets a slightly larger font (by 1 / sqrt(scale)) so the text stays readable.</summary>
+    static int FontSize(float baseSize) => (int)Math.Round(baseSize / Math.Sqrt(WideScale));
     const int MaxLines = 8;
     int relayout;
 
@@ -36,35 +75,7 @@ public partial class DialogView : Control
         MouseFilter = MouseFilterEnum.Ignore;
         ZIndex = 50;
 
-        // the window of the original (legacy_dialog.cpp): the carved frame of dialog\dialog.tga with the head window at the left, the name bar on top and the text / answer
-        // lines growing upwards from the bottom bar; the frame is drawn from the sprite table of the original, the head is a live 3D view
-        frame = new DialogFrame { MouseFilter = MouseFilterEnum.Ignore, Position = Vector2.Zero, Size = new Vector2(640, 480), ShowBehindParent = false };
-        AddChild(frame);
-        head = new DialogHead { Position = new Vector2(31, 28) };
-        AddChild(head);
-        AddChild(new HeadOverlay(frame));
-        blocker = new Control { MouseFilter = MouseFilterEnum.Stop };           // the window takes the mouse clicks (nothing behind it is clicked)
-        AddChild(blocker);
-
-        nameLabel.Position = new Vector2(168, 26);
-        nameLabel.AddThemeColorOverride("font_color", new Color(1f, 0.86f, 0.45f));
-        nameLabel.AddThemeColorOverride("font_outline_color", new Color(0.05f, 0.03f, 0.0f));
-        nameLabel.AddThemeConstantOverride("outline_size", 3);
-        nameLabel.AddThemeFontSizeOverride("font_size", 19);
-        AddChild(nameLabel);
-
-        text.Position = new Vector2(TextX, 300);
-        text.Size = new Vector2(TextW, 84);
-        text.BbcodeEnabled = false;
-        text.ScrollActive = true;
-        text.AddThemeFontSizeOverride("normal_font_size", 15);
-        text.AddThemeColorOverride("default_color", Colors.White);
-        AddChild(text);
-
-        links.Position = new Vector2(TextX, 378);
-        links.Size = new Vector2(TextW, 86);
-        links.AddThemeConstantOverride("separation", 0);
-        AddChild(links);
+        Build();
 
         // NPC greeting: dialog.c (DialogPlayGreeting) writes Dialog.greeting = CharacterRef.greeting 10 frames after the start; the original
         // DIALOG class plays that alias (INI/ALIASES/Greetings_alias.ini) as speech when the attribute is written. The Dialog object is
@@ -78,6 +89,46 @@ public partial class DialogView : Control
             head.SetSpeaking(greetingVoice > 0);
             GD.Print($"[dialog] greeting '{a.Value}'");
         };
+    }
+
+    void Build()
+    {
+        // the window of the original (legacy_dialog.cpp): the carved frame of dialog\dialog.tga with the head window at the left, the name bar on top and the text / answer
+        // lines growing upwards from the bottom bar; the frame is drawn from the sprite table of the original, the head is a live 3D view.
+        // vanilla+: the top part and the body are scaled each towards its own screen edge
+        topPart = new Control { MouseFilter = MouseFilterEnum.Ignore };
+        AddChild(topPart);
+        bodyPart = new Control { MouseFilter = MouseFilterEnum.Ignore };
+        AddChild(bodyPart);
+        frameTop = new DialogFrame { MouseFilter = MouseFilterEnum.Ignore, Position = Vector2.Zero, Size = new Vector2(640, 480), ShowBehindParent = false, Part = DialogFrame.Parts.Top };
+        topPart.AddChild(frameTop);
+        head = new DialogHead { Position = new Vector2(31, 28) };
+        topPart.AddChild(head);
+        topPart.AddChild(new HeadOverlay(frameTop));
+        frame = new DialogFrame { MouseFilter = MouseFilterEnum.Ignore, Position = Vector2.Zero, Size = new Vector2(640, 480), Part = DialogFrame.Parts.Body };
+        bodyPart.AddChild(frame);
+        blocker = new Control { MouseFilter = MouseFilterEnum.Stop };           // the window takes the mouse clicks (nothing behind it is clicked)
+        bodyPart.AddChild(blocker);
+
+        nameLabel.Position = new Vector2(168, 26);
+        nameLabel.AddThemeColorOverride("font_color", new Color(1f, 0.86f, 0.45f));
+        nameLabel.AddThemeColorOverride("font_outline_color", new Color(0.05f, 0.03f, 0.0f));
+        nameLabel.AddThemeConstantOverride("outline_size", 3);
+        nameLabel.AddThemeFontSizeOverride("font_size", FontSize(19));
+        topPart.AddChild(nameLabel);
+
+        text.Position = new Vector2(TextX, 300);
+        text.Size = new Vector2(TextW, 84);
+        text.BbcodeEnabled = false;
+        text.ScrollActive = true;
+        text.AddThemeFontSizeOverride("normal_font_size", FontSize(15));
+        text.AddThemeColorOverride("default_color", Colors.White);
+        bodyPart.AddChild(text);
+
+        links.Position = new Vector2(TextX, 378);
+        links.Size = new Vector2(TextW, 86);
+        links.AddThemeConstantOverride("separation", 0);
+        bodyPart.AddChild(links);
     }
 
     int greetingVoice;
@@ -134,6 +185,7 @@ public partial class DialogView : Control
     public override void _Process(double delta)
     {
         Position = new Vector2(40, 30) + UiLayout.Extra(this);
+        UpdateSpan();
         if (greetingVoice > 0 && !(SoundView.Instance?.VoiceAlive(greetingVoice) ?? false)) { greetingVoice = 0; head.SetSpeaking(false); }          // the voice ended: the head idles again
         Process2(delta);
     }
@@ -150,7 +202,7 @@ public partial class DialogView : Control
         foreach (var c in links.GetChildren()) if (c is Control ctl) linksH += Math.Max(20f, ctl.GetCombinedMinimumSize().Y);
         text.Size = new Vector2(TextW, text.Size.Y);
         float textMax = Math.Max(LineH, MaxLines * LineH - linksH - (linksH > 0 ? LineH : 0f) - 4f);
-        float textH = Math.Min(Math.Max(font.GetHeight(15), text.GetContentHeight()), textMax);
+        float textH = Math.Min(Math.Max(font.GetHeight(FontSize(15)), text.GetContentHeight()), textMax);
         int tl = (int)Math.Floor((textH + linksH) / LineH) + (linksH > 0 ? 1 : 0);
         tl = Math.Clamp(tl, 0, MaxLines);
         frame.Set(tl, linksH > 0, linksH);
@@ -158,7 +210,7 @@ public partial class DialogView : Control
         text.Position = new Vector2(TextX, top); text.Size = new Vector2(TextW, textH);
         links.Position = new Vector2(TextX, 450f - linksH); links.Size = new Vector2(TextW, linksH);
         float bTop = 425f - tl * LineH;
-        blocker.Position = new Vector2(-39f, bTop); blocker.Size = new Vector2(717f, 518f - bTop);
+        blocker.Position = new Vector2(spanL, bTop); blocker.Size = new Vector2(spanR - spanL, 518f - bTop);
     }
 
     void Process2(double delta)
@@ -184,7 +236,7 @@ public partial class DialogView : Control
         }
         nameLabel.Text = Speaker().ToUpperInvariant();
         text.Text = Display(t);
-        foreach (var c in links.GetChildren()) c.QueueFree();
+        foreach (var c in links.GetChildren()) { links.RemoveChild(c); c.QueueFree(); }       // removed at once: the selection must not count the old answers
         sel = 0;
         for (int i = 0; i < items.Count; i++)
         {
@@ -203,7 +255,7 @@ public partial class DialogView : Control
             foreach (var s in new[] { "normal", "hover", "pressed", "focus" }) b.AddThemeStyleboxOverride(s, empty);
             b.AddThemeColorOverride("font_color", new Color(0.72f, 0.84f, 1f));
             b.AddThemeColorOverride("font_hover_color", new Color(1f, 0.85f, 0.4f));
-            b.AddThemeFontSizeOverride("font_size", 14);
+            b.AddThemeFontSizeOverride("font_size", FontSize(14));
             b.Pressed += () => Choose(idx);
             links.AddChild(b);
         }
@@ -268,6 +320,19 @@ public partial class DialogView : Control
         int lines; bool divider; float linksH;
         public Rect2 HeadTopDst = R(29, 25, 147, 37), HeadTopUv = U(904, 91, 1023, 103), HeadBotDst = R(29, 173, 146, 185), HeadBotUv = U(904, 105, 1023, 116);
 
+        // the frame's span over the visible width (dialog units) and the text column the divider follows
+        float spanL = -39f, spanR = 678f, divX = 35f, divW = 570f;
+        /// <summary>Which sprites this frame draws: the top part (head column, name plank) or the window body (strips, divider); each is scaled towards its own screen edge.</summary>
+        public enum Parts { Top, Body }
+        public Parts Part = Parts.Top;
+        public void SetSpan(float l, float r, float textX, float textW)
+        {
+            spanL = l; spanR = r; divX = textX; divW = textW;
+            float dx = l + 39f;
+            HeadTopDst = R(29 + dx, 25, 147 + dx, 37); HeadBotDst = R(29 + dx, 173, 146 + dx, 185);
+            QueueRedraw();
+        }
+
         public void Set(int tl, bool withDivider, float links)
         {
             if (tl == lines && withDivider == divider && Math.Abs(links - linksH) < 0.5f) return;
@@ -280,43 +345,65 @@ public partial class DialogView : Control
         {
             var t = Tex;
             if (t == null) { DrawRect(new Rect2(0, 425 - lines * LineH, 640, 56 + lines * LineH), new Color(0.03f, 0.06f, 0.16f, 0.9f)); return; }
-            DrawTextureRectRegion(t, Left, LeftUv); DrawTextureRectRegion(t, Top, TopUv); DrawTextureRectRegion(t, Bottom, BottomUv);
-            DrawTextureRectRegion(t, HeadTopDst, HeadTopUv); DrawTextureRectRegion(t, HeadBotDst, HeadBotUv);
-            for (int i = 0; i < lines; i++) DrawTextureRectRegion(t, new Rect2(Line.Position.X, Line.Position.Y - LineH * i, Line.Size.X, Line.Size.Y), LineUv);
-            DrawTextureRectRegion(t, new Rect2(Cap.Position.X, Cap.Position.Y - LineH * lines, Cap.Size.X, Cap.Size.Y), CapUv);
-            if (divider) DrawTextureRectRegion(t, new Rect2(Divider.Position.X, Divider.Position.Y - linksH, Divider.Size.X, Divider.Size.Y), DividerUv);
-            CloseSides();
+            DrawWide(t);
         }
 
-        // The sprites of the original run past both screen edges (the carved leaves are simply cut by the screen). On a wider window the 4:3 frame would end in a raw cut, so each cut edge
-        // gets a bevelled gold border (outer line, gold, highlight, wood shade) and the strips beside the frame are dimmed a little.
-        static readonly Color[] Bevel = { new(0.08f, 0.05f, 0.02f), new(0.78f, 0.62f, 0.27f), new(0.92f, 0.80f, 0.45f), new(0.50f, 0.34f, 0.14f), new(0.36f, 0.24f, 0.10f), new(0.22f, 0.14f, 0.06f), new(0.08f, 0.05f, 0.02f) };
-        static readonly float[] BevelW = { 1.2f, 2.2f, 1.2f, 2.2f, 2.2f, 1.6f, 1.0f };      // total 11.6 units, from the outer edge inwards
+        // vanilla+: the sprites of the original over the whole visible width instead of the 4:3 cut. The strips of the window body (blue lines, their cap, the carved bottom) keep their left and right
+        // ends (atlas x 209..300 and 930..1023, the gold frame corners and the wood beside them); between them the blue strips are stretched (the brush lines run
+        // sideways) and the carved wood is repeated, every second copy mirrored (stretched carving looks smeared). The top plank keeps its name bar and is continued with
+// its plain wood (atlas x 650..890).
+        const float EndL = 91f, EndR = 93f;               // atlas pixels of the strip ends
+        static readonly float StripK = 717f / 814f;       // dialog units per atlas pixel of the body strips (the original maps 814 px onto 717 units)
 
-        void CloseSides()
+        void Strip3(Texture2D t, Rect2 dst, Rect2 uv, bool tileMiddle)
         {
-            float bTop = 425f - lines * LineH;
-            // dim the strips outside the frame (only visible on windows wider than 4:3)
-            var dim = new Color(0f, 0f, 0f, 0.38f);
-            DrawRect(new Rect2(-4000f, -2000f, 4000f - 39f, 5000f), dim);
-            DrawRect(new Rect2(678f, -2000f, 4000f, 5000f), dim);
-            // left edge: the head block and the bottom panel; right edge: the top plank and the bottom panel
-            Edge(-39f, -39f, 216f, true); Edge(-39f, bTop, 518f, true);
-            Edge(678f, -39f, 79f, false); Edge(678f, bTop, 518f, false);
+            float l = EndL * StripK, r = EndR * StripK;
+            DrawTextureRectRegion(t, new Rect2(dst.Position.X, dst.Position.Y, l, dst.Size.Y), new Rect2(uv.Position.X, uv.Position.Y, EndL, uv.Size.Y));
+            DrawTextureRectRegion(t, new Rect2(dst.End.X - r, dst.Position.Y, r, dst.Size.Y), new Rect2(uv.End.X - EndR, uv.Position.Y, EndR, uv.Size.Y));
+            var mid = new Rect2(dst.Position.X + l, dst.Position.Y, dst.Size.X - l - r, dst.Size.Y);
+            var muv = new Rect2(uv.Position.X + EndL, uv.Position.Y, uv.Size.X - EndL - EndR, uv.Size.Y);
+            if (!tileMiddle) { DrawTextureRectRegion(t, mid, muv); return; }
+            Repeat(t, mid, muv, StripK);
         }
 
-        void Edge(float x, float y0, float y1, bool left)
+        /// <summary>Repeats an atlas piece along dst; every second copy is mirrored so the carving runs on across the joins (no seam).</summary>
+        void Repeat(Texture2D t, Rect2 dst, Rect2 uv, float k)
         {
-            float o = 0f;
-            for (int i = 0; i < Bevel.Length; i++)
+            float tw = uv.Size.X * k;
+            int n = 0;
+            for (float x = dst.Position.X; x < dst.End.X - 0.01f; x += tw, n++)
             {
-                float w = BevelW[i], px = left ? x + o : x - o - w;
-                DrawRect(new Rect2(px, y0, w, y1 - y0), Bevel[i]);
-                o += w;
+                float w = Mathf.Min(tw, dst.End.X - x);
+                bool flip = (n & 1) == 1;
+                // a mirrored copy starts at its right end in the atlas: a cut copy keeps the part next to the previous copy
+                var src = flip ? new Rect2(uv.End.X - w / k, uv.Position.Y, w / k, uv.Size.Y) : new Rect2(uv.Position, new Vector2(w / k, uv.Size.Y));
+                var r = new Rect2(x, dst.Position.Y, w, dst.Size.Y);
+                if (flip) DrawSetTransform(new Vector2(2f * x + w, 0f), 0f, new Vector2(-1f, 1f));
+                DrawTextureRectRegion(t, r, src);
+                if (flip) DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
             }
-            // a soft shadow cast outwards by the border
-            for (int k = 0; k < 5; k++)
-                DrawRect(new Rect2(left ? x - (k + 1) * 1.4f : x + k * 1.4f, y0, 1.4f, y1 - y0), new Color(0f, 0f, 0f, 0.30f * (1f - k / 5f)));
+        }
+
+        void DrawWide(Texture2D t)
+        {
+            float dx = spanL + 39f;
+            if (Part != Parts.Body)
+            {
+                DrawTextureRectRegion(t, new Rect2(Left.Position.X + dx, Left.Position.Y, Left.Size.X, Left.Size.Y), LeftUv);
+                // the top plank: the original piece with the name bar, then its plain wood repeated to the right edge
+                var top = new Rect2(Top.Position.X + dx, Top.Position.Y, Top.Size.X, Top.Size.Y);
+                DrawTextureRectRegion(t, top, TopUv);
+                float k = Top.Size.X / TopUv.Size.X;
+                // plain plank x 650..890 (further right the atlas holds the small gold box and the arrow buttons)
+                if (spanR > top.End.X) Repeat(t, new Rect2(top.End.X, top.Position.Y, spanR - top.End.X, top.Size.Y), new Rect2(650f, TopUv.Position.Y, 240f, TopUv.Size.Y), k);
+                DrawTextureRectRegion(t, HeadTopDst, HeadTopUv); DrawTextureRectRegion(t, HeadBotDst, HeadBotUv);
+            }
+            if (Part == Parts.Top) return;
+            float wspan = spanR - spanL;
+            Strip3(t, new Rect2(spanL, Bottom.Position.Y, wspan, Bottom.Size.Y), BottomUv, true);
+            for (int i = 0; i < lines; i++) Strip3(t, new Rect2(spanL, Line.Position.Y - LineH * i, wspan, Line.Size.Y), LineUv, false);
+            Strip3(t, new Rect2(spanL, Cap.Position.Y - LineH * lines, wspan, Cap.Size.Y), CapUv, false);
+            if (divider) DrawTextureRectRegion(t, new Rect2(divX, Divider.Position.Y - linksH, divW, Divider.Size.Y), DividerUv);
         }
     }
 

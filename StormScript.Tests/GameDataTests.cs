@@ -4,11 +4,13 @@ using Xunit;
 
 namespace StormScript.Tests;
 
-/// <summary>Locates the port folder and the original game (one level above it). Tests that need game data return early when it is absent.</summary>
+/// <summary>Locates the port folder and the original game (port/gamedata or one level above the port). Tests that need game data return early when it is absent.</summary>
 static class Paths
 {
     public static readonly string Port = FindPort();
-    public static string Game => Path.GetFullPath(Path.Combine(Port, ".."));
+    // same order as game/Main.cs: SEADOGS_GAME, then the copy in port/gamedata (tools/make_standalone.ps1), then the folder above the port
+    public static string Game => System.Environment.GetEnvironmentVariable("SEADOGS_GAME")
+        ?? (Directory.Exists(Path.Combine(Port, "gamedata", "RESOURCE")) ? Path.Combine(Port, "gamedata") : Path.GetFullPath(Path.Combine(Port, "..")));
     public static string Merged => Path.Combine(Port, "addon", "merged", "PROGRAM");
     public static bool HasMerged => Directory.Exists(Merged);
     public static bool HasGame => Directory.Exists(Path.Combine(Game, "RESOURCE", "MODELS"));

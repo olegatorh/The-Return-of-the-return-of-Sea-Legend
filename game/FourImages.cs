@@ -109,7 +109,29 @@ public partial class FourImagesView : Control
                 float anchor = slots[i].Size.X / 2 + off.X, w = slots[i].Size.X;
                 var l = new Label { Text = txt.TrimStart('#'), Position = new Vector2(off.X < 0 ? anchor : off.X > 0 ? anchor - w : anchor - w / 2, off.Y), Size = new Vector2(w, 30), MouseFilter = MouseFilterEnum.Ignore,
                     HorizontalAlignment = off.X < 0 ? HorizontalAlignment.Left : off.X > 0 ? HorizontalAlignment.Right : HorizontalAlignment.Center, ClipText = false };
-                l.AddThemeFontSizeOverride("font_size", Px(font));
+                // a caption wider than the slot ran over the captions next to the slot (cannons: "Посилений лагер" over "Шкода"): shrink it a little,
+                // then set a caption of several words in two lines (the last one stays where the single line was)
+                int px = Px(font), px0 = px;
+                var f = l.GetThemeDefaultFont();
+                float room = w - 12;      // inside the gold corners of the slot frame
+                while (px > Math.Max(10, (int)(px0 * 0.8f)) && f.GetStringSize(l.Text, HorizontalAlignment.Left, -1, px).X > room) px--;
+                if (off.X == 0 && f.GetStringSize(l.Text, HorizontalAlignment.Left, -1, px).X > room)
+                {
+                    if (l.Text.Trim().Contains(' '))
+                    {
+                        px = px0;
+                        while (px > 9 && (f.GetMultilineStringSize(l.Text, HorizontalAlignment.Center, room, px).Y > 2.2f * f.GetHeight(px)
+                            || l.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(word => f.GetStringSize(word, HorizontalAlignment.Left, -1, px).X > room))) px--;
+                        float lh = f.GetHeight(px);
+                        l.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                        l.VerticalAlignment = VerticalAlignment.Bottom;
+                        l.AddThemeConstantOverride("line_spacing", -2);
+                        l.Size = new Vector2(room, 2 * lh);
+                        l.Position = new Vector2(2, off.Y + lh - 2 * lh);
+                    }
+                    else while (px > 9 && f.GetStringSize(l.Text, HorizontalAlignment.Left, -1, px).X > room) px--;
+                }
+                l.AddThemeFontSizeOverride("font_size", px);
                 l.AddThemeColorOverride("font_outline_color", Colors.Black);
                 l.AddThemeConstantOverride("outline_size", 3);
                 cell.AddChild(l);

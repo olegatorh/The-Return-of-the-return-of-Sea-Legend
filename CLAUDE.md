@@ -78,7 +78,7 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1 -Intro    # + intro into 
 Tests needing game data return early if `addon/merged/PROGRAM` or the game folder is missing. The target selection of `GroupsState` and `Characters` live in the Godot project and
 are only covered by the smoke runs.
 
-**Test windows**: the owner wants to WATCH runs, so start Godot for tests with `--position 320,180 --resolution 1280x720` (before the `--`); `run_tests.ps1` does this, `-Hidden` moves the window off-screen (9000,9000) if they complain about pop-ups. Do not use `--headless` for screenshots (no rendering).
+**Test windows**: test and capture runs are invisible and silent by default (one-off run with your own hooks: `tools/godot_args.ps1`; usage in `docs/TESTING.md`, "Headless runs"): Godot starts on a private Windows desktop (`tools/HiddenDesktop.ps1`, `Start-Hidden`: CreateDesktopW + STARTUPINFO.lpDesktop; an off-screen `--position` still showed in a screen corner) with `--resolution 1280x720 --audio-driver Dummy`; the in-engine `--shot` screenshots work there. `run_tests.ps1`, `tools/capture_ui.ps1` and `tools/godot_args.ps1` do this, `-Show` (`-Visible` for godot_args) puts the window at 320,180 with sound to watch a run. Do not use `--headless` for screenshots (no rendering).
 
 **Manual test hooks** (`--click`, `--mouse`, `--ctl`, `--goto`, `--call`, `--shot`, sea/map/land hooks, the sea test recipe) and the `SEADOGS_*` debug
 env vars: **`docs/TESTING.md`**. Read it before writing a scenario or a manual run.

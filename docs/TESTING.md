@@ -4,6 +4,27 @@
 
 Moved out of `CLAUDE.md` (2026-11-09) to keep the entry point short. How to run the suites: `CLAUDE.md`, section Build / run / test.
 
+## Headless runs (invisible and silent)
+
+Every scripted run starts the real game (rendering on, so `--shot` screenshots work) on a **private Windows desktop**: nothing appears on the screen, the taskbar or
+the Alt+Tab list, and the dummy audio driver keeps it silent. Godot's own `--headless` is not used: it renders nothing, so no screenshots. An off-screen
+`--position` was not enough either (the window still showed in a screen corner).
+
+* **One run with your own hooks:** `tools/godot_args.ps1` starts the game, waits for it to quit (`--shot` ends it) and prints the log lines that match `-Grep`:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File tools\godot_args.ps1 -ArgText "--ctl=Quick_Load@200;--dump=Characters[#Henry+Morgan].x@400;--shot-frame=500" -Grep "dump|errors"
+  ```
+  `-ArgText` = user args separated by `;`. Options: `-Visible` (window at 320,180 with sound, to watch), `-Resolution 1280x720`, `-Timeout 300` (s, then the
+  process is killed), `-Max 60` (log lines printed), `-ShotName tool_run.png`, `-LogName tool_run` (log: `game\<LogName>.log` + `.err`), `-Engine "..."` (Godot args before `--`).
+  Test runs keep their own options (`SEADOGS_OPTIONS_DIR` = `saves_test`) and run with mods off unless `SEADOGS_MODS` / `SEADOGS_MODS_USER` say otherwise.
+* **Suites and UI captures:** `run_tests.ps1` and `tools/capture_ui.ps1` run hidden by default; `-Show` puts the window on screen with sound.
+* **From your own script:** dot-source `tools/HiddenDesktop.ps1` and call
+  `Start-Hidden <exe> <arg array> <stdout log> <stderr log> [desktop]`; it returns the `Process` (wait with `WaitForExit`, kill on timeout). Default desktop
+  name: `seadogs_tests`. How it works: `CreateDesktopW` + `CreateProcessW` with `STARTUPINFO.lpDesktop = "WinSta0\seadogs_tests"` and the output redirected to
+  inheritable file handles; the process inherits the caller's environment (set `$env:SEADOGS_*` before the call).
+* A hidden run cannot be clicked or seen while it runs: drive it with the hooks below and read the log / the screenshot afterwards. A run that hangs stays
+  invisible: the scripts kill it on timeout; by hand: `Get-Process Godot* | Stop-Process`.
+
 **Manual test hooks** (Godot *user args* after `--`; frames are counted from start; the game window runs at ~60 fps, 1280x960):
 | Arg | Effect |
 |---|---|
@@ -32,6 +53,7 @@ Sea test recipe (from a save made in the town port): `--ctl=Quick_Load@200 --cal
 (184 = index of the port location in `Locations[]`); `run_tests.ps1 -Sea` does exactly this.
 
 Env vars: `SEADOGS_BRDLOG=1` (boarding: spawn locator/heading `[brd] place`, per-second group/task/distance table), `SEADOGS_BRDCHECK=3,6` (+ `SEADOGS_BRDHUNT=loc8`) `[brdcheck]` idle-enemy counts, `SEADOGS_OLDTARGET=1` (old look-only target rule), `SEADOGS_TRACE=Func1,Func2` (log script calls), `SEADOGS_MATLOG`, `SEADOGS_DETECTLOG`, `SEADOGS_RIGLOG`, `SEADOGS_SOUNDLOG`.
+UI (override `settings.ini [ui]`): `SEADOGS_UISCALE=0.85` (interface screens, 1 = the original size), `SEADOGS_DIALOGSCALE=0.7`, `SEADOGS_NOUIBACK=1` (no animated TextureSequence background under the screens: the 3D scene shows).
 
 ## Lighting gallery (owner review "good / not good" per scene)
 `powershell -ExecutionPolicy Bypass -File tools/light_gallery.ps1` renders fixed reference scenes (same place, camera, hour, mods every time;

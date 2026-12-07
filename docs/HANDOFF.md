@@ -23,7 +23,7 @@ The owner paused all agents ("постав на паузу, я потім вер
 5. Status docs: `docs/STATUS.md` (76% mean) and `docs/PROGRESS.md` (weighted ~78%); contract report `docs/CONTRACTS.md`; verification tables `docs/VERIFIED.md`, `docs/RULES_CHECK.md`, `docs/PLAYTEST.md`, `docs/PERF.md`, `docs/AUDIT.md`.
 
 ## Owner's standing rules
-* Answer in Ukrainian. Test windows on screen: `--position 320,180 --resolution 1280x720` (middle of the primary monitor); `run_tests.ps1 -Hidden` for off-screen.
+* Answer in Ukrainian. Test windows: invisible and silent by default (a private Windows desktop, `tools/HiddenDesktop.ps1`, + `--audio-driver Dummy`); `run_tests.ps1 -Show` to watch a run.
 * Do NOT run the full regression suite after every small change (build + one targeted check); the full suite once per batch.
 * Ask before downloading anything. Never modify files outside `port/`. The owner pushes git himself.
 * Original C++ for reference: `reference/storm-engine` (git-ignored).

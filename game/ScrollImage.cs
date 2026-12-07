@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using StormScript.Runtime;
 
@@ -39,13 +40,35 @@ public partial class ScrollImageView : Control
         int px = st.Px;
         var f = l.GetThemeDefaultFont();
         while (px > 9 && f.GetStringSize(text, HorizontalAlignment.Left, -1, px).X > itemW - 6) px--;    // PrintIntoWindow shrinks the scale to the picture width
+        // a caption of several words that would get tiny (a long Ukrainian ship type under the ship picture) is set in two lines at a readable size instead;
+        // its last line stays where the single line was, the first goes up over the picture
+        int readable = Math.Max(11, (int)(st.Px * 0.7f));
+        bool wrap = px < readable && st.X == 0 && text.Trim().Contains(' ');
+        if (wrap)
+        {
+            px = st.Px;
+            while (px > 9 && (f.GetMultilineStringSize(text, HorizontalAlignment.Center, itemW - 4, px).Y > 2.2f * f.GetHeight(px)
+                || text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(word => f.GetStringSize(word, HorizontalAlignment.Left, -1, px).X > itemW - 4))) px--;
+        }
         l.AddThemeFontSizeOverride("font_size", px);
         l.AddThemeColorOverride("font_color", st.Fore);
         l.AddThemeColorOverride("font_outline_color", Colors.Black);
         l.AddThemeConstantOverride("outline_size", 4);
-        float w = itemW * 2;
-        l.Size = new Vector2(w, 28);
-        l.Position = new Vector2(itemW / 2 + st.X - (st.X > 0 ? w : st.X < 0 ? 0 : w / 2), st.Y - 4);
+        if (wrap)
+        {
+            float lh = f.GetHeight(px);
+            l.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            l.VerticalAlignment = VerticalAlignment.Bottom;
+            l.AddThemeConstantOverride("line_spacing", -2);
+            l.Size = new Vector2(itemW - 4, 2 * lh);
+            l.Position = new Vector2(2, st.Y - 4 + Math.Max(28, lh) - 2 * lh);
+        }
+        else
+        {
+            float w = itemW * 2;
+            l.Size = new Vector2(w, 28);
+            l.Position = new Vector2(itemW / 2 + st.X - (st.X > 0 ? w : st.X < 0 ? 0 : w / 2), st.Y - 4);
+        }
         cell.AddChild(l);
     }
 
