@@ -8,9 +8,9 @@ using StormScript.Runtime;
 namespace SeaDogs;
 
 /// <summary>
-/// Lanterns on the bulwarks and walls of the open boarding decks (a deliberate addition of the mod sea_lights, part Boarding; the original decks have no lights: at night the fight
-/// is in the dark). In the evening and at night (LocationLamps.Eased) the open decks (type "deck" / boarding, not indoor) get iron cage lanterns (LanternModel) hung on brackets
-/// fixed to the bulwark or a wall next to the edge of the walkable patch: the wall is found by tracing the location's own geometry outward from a free patch edge, so a lantern
+/// Lanterns on the walls of the open boarding decks (a deliberate addition of the mod sea_lights, part Boarding; the original decks have no lights: at night the fight
+/// is in the dark). In the evening and at night (LocationLamps.Eased) the open decks (type "deck" / boarding, not indoor) get the original wall lantern of the captain's cabin (CabinLantern, cap_fn.gm)
+/// hung by its hook on a wall higher than the head (not on a bulwark) next to the edge of the walkable patch: the wall is found by tracing the location's own geometry outward from a free patch edge, so a lantern
 /// is never left standing in the open. Each lantern lights its surroundings with a small pool (IndoorLights.MakePool, the world materials are unshaded) with crisp screen-space
 /// shadows (characters, guns, barrels throw shadows away from it) and is also a point light for the characters (LocationLights.Lights, so the fighters are lit warm on one side).
 /// The decks below keep what the original has (its lamps and the baked light).
@@ -25,7 +25,7 @@ public static class BoardingLights
 
     sealed class Lamp
     {
-        public LanternModel Model = null!; public MeshInstance3D Halo = null!; public ShaderMaterial HaloMat = null!;
+        public CabinLantern Model = null!; public MeshInstance3D Halo = null!; public ShaderMaterial HaloMat = null!;
         public MeshInstance3D Pool = null!; public ShaderMaterial PoolMat = null!; public LocationLights.PointLight Light = null!; public float Phase;
     }
     sealed class State { public bool Built, Logged; public readonly List<Lamp> Lamps = new(); }
@@ -33,8 +33,6 @@ public static class BoardingLights
     static Shader? haloShader;
     static readonly LocationLights.LightType LampType = new() { Name = "sea_lights_lantern", Color = new Color(1.25f, 0.78f, 0.4f), Att0 = 0.5f, Att1 = 0.35f, Att2 = 0.12f, Range = 7f };
 
-    const float H = 0.42f;                                  // the lantern body (a real ship's lantern is about 40 cm)
-    const float Arm = 0.3f;                                 // from the wall to the lantern
 
     const string HaloCode = @"
 shader_type spatial;
@@ -121,7 +119,7 @@ void fragment() {
             var s0 = c.pos + new Vector3(0f, 0.8f, 0f) - c.outward * 0.15f; var e0 = s0 + c.outward * 1.6f;
             float k0 = soup.Trace(s0.X, s0.Y, s0.Z, e0.X, e0.Y, e0.Z);
             if (k0 > 1f) continue;
-            var s1 = c.pos + new Vector3(0f, 0.45f, 0f) - c.outward * 0.15f; var e1 = s1 + c.outward * 1.6f;
+            var s1 = c.pos + new Vector3(0f, 1.95f, 0f) - c.outward * 0.15f; var e1 = s1 + c.outward * 1.6f;     // a wall up to above the head (not a bulwark): the lantern hangs on it
             float k1 = soup.Trace(s1.X, s1.Y, s1.Z, e1.X, e1.Y, e1.Z);
             if (k1 > 1f || Math.Abs(k1 - k0) * 1.6f > 0.35f) continue;
             var wall = s0 + (e0 - s0) * k0;
@@ -130,11 +128,12 @@ void fragment() {
         haloShader ??= new Shader { Code = HaloCode };
         foreach (var (wall, outward, floorY) in chosen)
         {
-            var pos = wall - outward * (Arm + 0.02f) + new Vector3(0f, 1.75f, 0f);
-            float armY = pos.Y + LanternModel.ArmHeight(H);
-            var model = LanternModel.Build(loc, pos, H, outward, Arm, armY - (floorY + 0.85f), new Color(1f, 0.7f, 0.36f));
+            var hook = wall - outward * 0.02f + new Vector3(0f, 2.15f, 0f);
+            var model = CabinLantern.Build(loc, hook, outward);
+            if (model == null) break;
+            var pos = model.Root.ToGlobal(model.FlameLocal);
             var hm = new ShaderMaterial { Shader = haloShader, RenderPriority = 12 };
-            hm.SetShaderParameter("size", 0.75f); hm.SetShaderParameter("level", 0f);
+            hm.SetShaderParameter("size", 0.55f); hm.SetShaderParameter("level", 0f);
             var halo = new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One }, MaterialOverride = hm, Position = model.FlameLocal, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false, Name = "Halo" };
             model.Root.AddChild(halo);
             var (pn, pm) = IndoorLights.MakePool(model.Root, "LanternPool", new Color(1f, 0.62f, 0.3f), new Vector3(0.25f, 1.1f, 0.3f), 5.5f, 0.025f);
@@ -145,7 +144,7 @@ void fragment() {
             LocationLights.Lights.Add(light);
             st.Lamps.Add(new Lamp { Model = model, Halo = halo, HaloMat = hm, Pool = pn, PoolMat = pm, Light = light, Phase = Random.Shared.NextSingle() * 30f });
         }
-        GD.Print($"[boardinglights] {loc.Ent.Root.Get("id")?.Value}: {st.Lamps.Count} lanterns on the walls from {cand.Count} free edges ({traced} traced, {soup.Count} wall triangles), first at {(chosen.Count > 0 ? chosen[0].wall.ToString("0.0") : "-")}");
+        GD.Print($"[boardinglights] {loc.Ent.Root.Get("id")?.Value}: {st.Lamps.Count} cabin lanterns on the walls from {cand.Count} free edges ({traced} traced, {soup.Count} wall triangles), first at {(chosen.Count > 0 ? chosen[0].wall.ToString("0.0") : "-")}");
     }
 
     /// <summary>The location's own geometry (the visible models, in the location's space) as a triangle soup for tracing; characters, effects and huge planes are left out.</summary>

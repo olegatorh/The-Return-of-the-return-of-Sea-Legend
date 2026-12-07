@@ -90,9 +90,13 @@ public sealed class LanternModel
             var wallTop = new Vector3(dir.X * arm, armY, dir.Z * arm);
             Bar(new Vector3(0f, roofY + rise + ringR * 1.6f, 0f), new Vector3(0f, armY, 0f), b * 1.2f);      // the hook
             Bar(new Vector3(0f, armY, 0f), wallTop + dir * t * 0.5f, t * 1.1f);                             // the arm
-            Bar(wallTop - new Vector3(0f, staffDown, 0f), wallTop + new Vector3(0f, t, 0f), t * 1.3f);      // the staff on the wall
-            Bar(wallTop - new Vector3(0f, Math.Min(staffDown, arm) * 0.8f, 0f), new Vector3(dir.X * arm * 0.35f, armY, dir.Z * arm * 0.35f), b * 1.1f);   // the strut
-            Box(new Vector3(t * 0.6f, h * 0.22f, h * 0.16f), wallTop - new Vector3(0f, staffDown * 0.5f, 0f), dir);                                          // the plate on the wall
+            if (staffDown > 0.01f)                                                                          // the taffrail lantern: a staff along the rail and a strut
+            {
+                Bar(wallTop - new Vector3(0f, staffDown, 0f), wallTop + new Vector3(0f, t, 0f), t * 1.3f);  // the staff on the wall
+                Bar(wallTop - new Vector3(0f, Math.Min(staffDown, arm) * 0.8f, 0f), new Vector3(dir.X * arm * 0.35f, armY, dir.Z * arm * 0.35f), b * 1.1f);   // the strut
+                Box(new Vector3(t * 0.6f, h * 0.22f, h * 0.16f), wallTop - new Vector3(0f, staffDown * 0.5f, 0f), dir);                                          // the plate on the wall
+            }
+            else Box(new Vector3(t * 0.6f, h * 0.2f, h * 0.14f), wallTop, dir);                                // a mast lantern: only a plate on the mast, no staff
         }
 
         void Box(Vector3 size, Vector3 at, Vector3? face = null)

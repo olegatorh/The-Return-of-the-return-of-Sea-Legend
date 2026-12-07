@@ -178,18 +178,7 @@ public partial class SeaView
                 return best > float.MinValue ? best : def;
             }
             float scale = Math.Clamp(L / 28f, 0.8f, 2.2f);                                    // larger ships carry larger lanterns
-            float hs = 0.62f * scale, hm2 = 0.45f * scale;
-            // the bulwark at (side, z): the outer half width of the hull at the height of the bulwark (90th percentile of the hull points there: guns and
-            // channels sticking out do not count) and the top of the bulwark there
-            (float x, float top, float floor) Rail(int side, float z)
-            {
-                float floor = FloorAt(side * hw * 0.5f, z, deckY);
-                var xs = hullV.Where(v => Math.Abs(v.Z - z) < 0.7f && v.Y > floor + 0.15f && v.Y < floor + 2.6f).Select(v => v.X * side).Where(x => x > 0f).OrderBy(x => x).ToList();
-                if (xs.Count < 4) return (side * hw * 0.85f, floor + 1.0f, floor);
-                float xo = xs[(int)(xs.Count * 0.9f)];
-                float top = hullV.Where(v => Math.Abs(v.Z - z) < 0.7f && v.X * side > xo - 0.5f && v.Y > floor && v.Y < floor + 2.6f).Select(v => v.Y).DefaultIfEmpty(floor + 1f).Max();
-                return (side * xo, top, floor);
-            }
+            float hs = 0.62f * scale;                                                         // the stern lantern
             // the taffrail: the aftmost hull points near the middle line above the stern deck, and their top
             float sternFloor = FloorAt(0f, sternZ, deckY);
             var aft = hullV.Where(v => Math.Abs(v.X) < Math.Max(0.6f, hw * 0.3f) && v.Y > sternFloor + 0.15f && v.Y < sternFloor + 3f).Select(v => v.Z * sternSign).OrderBy(z => z).ToList();
@@ -202,18 +191,20 @@ public partial class SeaView
                 var pos = new Vector3(0f, ttop + hs * 0.15f, tz + sternSign * arm);
                 AddLamp(set, pos, hs, toWall, arm, LanternModel.ArmHeight(hs) + hs * 0.15f + 0.5f * scale, new Color(1f, 0.72f, 0.36f), true, 1.0f, 1.0f);
             }
-            float midZ = main != null ? main.Node.Position.Z : (zStern + zBow) / 2f;
-            var zs = new List<(float z, bool pool)> { (midZ, true) };
-            if (L > 30f) zs.Add((midZ + (bowZ - midZ) * 0.6f, false));
-            foreach (var (z, pool) in zs)
-                foreach (int side in new[] { 1, -1 })
-                {
-                    var (x, top, floor) = Rail(side, z);
-                    float arm = 0.3f * scale, inner = x - side * 0.18f * scale;                    // the bulwark's inner face
-                    var pos = new Vector3(inner - side * arm, top + hm2 * 0.2f, z);                 // the lantern hangs inboard, just above the rail
-                    AddLamp(set, pos, hm2, new Vector3(side, 0f, 0f), arm, LanternModel.ArmHeight(hm2) + hm2 * 0.2f + 0.45f * scale, new Color(1f, 0.66f, 0.3f), pool, 0.8f, 0.85f);
-                }
-            Log($"lanterns of {s.TypeName}: hull y {box.Position.Y:0.0}..{box.End.Y:0.0} z {box.Position.Z:0.0}..{box.End.Z:0.0}, stern at {(sternSign > 0 ? "+z" : "-z")}, deck y {deckY:0.0}, {deckTris.Count} floor faces, stern floor {FloorAt(0f, sternZ, deckY):0.0}");
+            // a small lantern on every mast, on its aft side at about head height, hung on a short arm from the mast (no staffs on the deck; only the main mast's lantern lights a pool)
+            float hm2 = 0.3f * scale, mastR = 0.22f * scale;
+            var placed = new List<Vector3>();
+            foreach (var m in s.Masts.Where(m => !m.Bowsprit && main != null && m.Top > main.Top * 0.4f && Math.Abs(m.Node.Position.Z - (zStern + zBow) / 2f) < L * 0.42f).OrderBy(m => m.Node.Position.Y))       // the real masts (tall, inside the hull), not flagstaffs
+            {
+                var mp = m.Node.Position;
+                if (placed.Any(q => new Vector2(q.X - mp.X, q.Z - mp.Z).Length() < 1.5f)) continue;   // a topmast stands on its lower mast: one lantern per mast
+                placed.Add(mp);
+                float floor = FloorAt(mp.X, mp.Z + sternSign * (mastR + 0.5f), deckY);
+                float arm = 0.32f * scale;
+                var pos = new Vector3(mp.X, floor + 2.0f, mp.Z + sternSign * (mastR + arm));
+                AddLamp(set, pos, hm2, new Vector3(0f, 0f, -sternSign), arm, 0f, new Color(1f, 0.66f, 0.3f), ReferenceEquals(m, main), 0.9f, 0.85f);
+            }
+            Log($"lanterns of {s.TypeName}: {set.Lamps.Count} lanterns (masts at {string.Join(" ", placed.Select(q => q.ToString("0.0")))}), hull y {box.Position.Y:0.0}..{box.End.Y:0.0} z {box.Position.Z:0.0}..{box.End.Z:0.0}, stern at {(sternSign > 0 ? "+z" : "-z")}, deck y {deckY:0.0}, {deckTris.Count} floor faces, stern floor {FloorAt(0f, sternZ, deckY):0.0}");
             return set;
         }
 
