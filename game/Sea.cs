@@ -452,6 +452,7 @@ public partial class SeaView : Node3D
                 string nm = Path.GetFileNameWithoutExtension(f).Substring(typeName.Length + 1);
                 if ((nm.StartsWith("mast") || nm.StartsWith("rey")) && !parts.Any(pt => pt.Node.Name.ToString().Equals(nm, StringComparison.OrdinalIgnoreCase))) GD.Print($"[ropediag] {typeName}: model file {nm} is not used by any geometry label");
             }
+        ShipShading.Apply(sm.Root);          // hull, masts, yards: lit by the weather's sun (before the ropes and flags, which keep their own materials)
         int origRopes = sm.Ropes.Count;
         sm.Ropes.AddRange(ExtraRigging(sm));
         TidyRopes(sm, origRopes);

@@ -56,6 +56,9 @@ public partial class SeaView
             var masts = ShipLooks.ParseColor(A("modMasts"));
             var yards = ShipLooks.ParseColor(A("modYards")) ?? masts;
             var sailTint = ShipLooks.ParseColor(A("modSails"));
+            var deck = ShipLooks.ParseColor(A("modDeck"));
+            var guns = ShipLooks.ParseColor(A("modGuns"));
+            var ports = ShipLooks.ParseColor(A("modPorts"));
             string flag = A("modFlag");
             float wl = ShipLooks.WaterLine(A("modWL"));
             // hull: the materials of the hull model are copied with a tinted albedo (the models share their materials, a copy keeps the other ships as they are);
@@ -68,7 +71,7 @@ public partial class SeaView
                 foreach (var mi in meshes)
                 {
                     if (mi.Name.ToString().StartsWith("Flag", StringComparison.Ordinal) || mi.Name.ToString() == "Wake" || mi.Mesh == null) continue;
-                    PaintHull(mi, low, top, rail, wl);
+                    PaintHull(mi, low, top, rail, deck, ports, guns, wl, s.Cannons.Select(c => c.pos).ToList());
                 }
             }
             // masts (with the bowsprit) and their yards: the masts of the model are separate nodes, the yards hang on them (nodes named rey_*)
@@ -94,17 +97,33 @@ public partial class SeaView
             return false;
         }
 
-        /// <summary>A copy of the surface material painted with the tint (null = back to the shared original material). The texture is replaced by its grey version levelled to a bright mean
-        /// (the planks, seams and wear stay), so that the tint gives the colour itself instead of darkening a dark texture.</summary>
-        static void TintSurface(MeshInstance3D mi, int i, Color? tint)
+        /// <summary>A copy of the surface material painted with the tint (null = back to the shared original material). Full paint: the texture is replaced by its grey version levelled to a bright mean
+        /// (the planks, seams and wear stay), so that the tint gives the colour itself instead of darkening a dark texture. Soft paint (deck, guns, gun ports): the original texture stays and the tint multiplies
+        /// its colours, a shade over the model's own wood and brass. No channel goes below <see cref="PaintFloor"/>: a "black" is a dark tar with the grain still visible, never a flat black.</summary>
+        static void TintSurface(MeshInstance3D mi, int i, Color? tint, bool soft = false)
         {
-            if (mi.Mesh!.SurfaceGetMaterial(i) is not StandardMaterial3D orig) return;
+            var src = mi.Mesh!.SurfaceGetMaterial(i);
+            if (ShipShading.Is(src) && src is ShaderMaterial ssh)
+            {
+                // the sun-lit ship material (ShipShading): the same paint through its "tex" and "tint" uniforms
+                if (tint is not { } ts) { mi.SetSurfaceOverrideMaterial(i, null); return; }
+                var sm = (ShaderMaterial)ssh.Duplicate();
+                if (!soft && ssh.GetShaderParameter("tex").Obj is Texture2D stex && Levelled(stex) is { } sgrey) sm.SetShaderParameter("tex", sgrey);
+                var t0 = ssh.GetShaderParameter("tint").Obj is Vector3 v0 ? v0 : Vector3.One;
+                sm.SetShaderParameter("tint", new Vector3(t0.X * Math.Max(ts.R, PaintFloor), t0.Y * Math.Max(ts.G, PaintFloor), t0.Z * Math.Max(ts.B, PaintFloor)));
+                mi.SetSurfaceOverrideMaterial(i, sm);
+                return;
+            }
+            if (src is not StandardMaterial3D orig) return;
             if (tint is not { } t) { mi.SetSurfaceOverrideMaterial(i, null); return; }
             var m = (StandardMaterial3D)orig.Duplicate();
-            if (orig.AlbedoTexture is { } tex && Levelled(tex) is { } grey) m.AlbedoTexture = grey;
-            m.AlbedoColor = new Color(orig.AlbedoColor.R * t.R, orig.AlbedoColor.G * t.G, orig.AlbedoColor.B * t.B, orig.AlbedoColor.A);
+            if (!soft && orig.AlbedoTexture is { } tex && Levelled(tex) is { } grey) m.AlbedoTexture = grey;
+            m.AlbedoColor = new Color(orig.AlbedoColor.R * Math.Max(t.R, PaintFloor), orig.AlbedoColor.G * Math.Max(t.G, PaintFloor), orig.AlbedoColor.B * Math.Max(t.B, PaintFloor), orig.AlbedoColor.A);
+            m.Roughness = Math.Max(orig.Roughness, 0.8f);          // painted wood is matte, not plastic
             mi.SetSurfaceOverrideMaterial(i, m);
         }
+
+        const float PaintFloor = 0.26f;
 
         static readonly Dictionary<Texture2D, ImageTexture?> levelled = new(ReferenceEqualityComparer.Instance);
 
@@ -140,30 +159,32 @@ public partial class SeaView
             for (int i = 0; i < mi.Mesh!.GetSurfaceCount(); i++) TintSurface(mi, i, tint);
         }
 
-        static bool SameColor(Color? a, Color? b) => a.HasValue == b.HasValue && (!a.HasValue || a.Value.IsEqualApprox(b!.Value));
-
-        /// <summary>Paints the hull mesh: one colour when the zones agree (the original single-surface mesh), else the mesh is cut by triangle height into low / side / rail surfaces.</summary>
-        static void PaintHull(MeshInstance3D mi, Color? low, Color? top, Color? rail, float wl)
+        /// <summary>Paints the hull mesh. The hull model is ONE mesh with one texture atlas (sides, deck, guns, port frames), so it is cut into surfaces by zone (see <see cref="SplitMesh"/>): 0 below the waterline,
+        /// 1 sides, 2 rail, 3 deck, 4 gun port frames, 5 guns. Deck, ports and guns are painted only when asked (a red hull does not make red guns); with nothing set the original mesh is put back.</summary>
+        static void PaintHull(MeshInstance3D mi, Color? low, Color? top, Color? rail, Color? deck, Color? ports, Color? guns, float wl, List<Vector3> cannonLabels)
         {
             if (!mi.HasMeta("cos_orig")) { if (mi.Mesh is not ArrayMesh first) return; mi.SetMeta("cos_orig", first); }
             var orig = mi.GetMeta("cos_orig").As<ArrayMesh>();
-            bool same = SameColor(low, top) && SameColor(top, rail);
-            if (same)
+            if (!low.HasValue && !top.HasValue && !rail.HasValue && !deck.HasValue && !ports.HasValue && !guns.HasValue)
             {
                 if (!ReferenceEquals(mi.Mesh, orig)) { ClearOverrides(mi); mi.Mesh = orig; }
-                TintAll(mi, low);
+                TintAll(mi, null);
                 return;
             }
             var zones = mi.HasMeta("cos_zones") ? mi.GetMeta("cos_zones").As<Godot.Collections.Array<int>>() : null;
             if (zones == null || ReferenceEquals(mi.Mesh, orig) || Math.Abs((float)mi.GetMeta("cos_wl", -1f).AsDouble() - wl) > 0.0005f)
             {
                 ClearOverrides(mi);
-                mi.Mesh = SplitMesh(orig, wl, out var z);
+                mi.Mesh = SplitMesh(orig, wl, cannonLabels, out var z, out string info);
                 zones = z;
                 mi.SetMeta("cos_zones", zones); mi.SetMeta("cos_wl", wl);
-                GD.Print($"[cosmetics] hull split into {zones.Count} surfaces (waterline {wl:0.00})");
+                GD.Print($"[cosmetics] hull split into {zones.Count} surfaces (waterline {wl:0.00}; {info})");
             }
-            for (int i = 0; i < mi.Mesh!.GetSurfaceCount(); i++) TintSurface(mi, i, zones[i] == 0 ? low : zones[i] == 1 ? top : rail);
+            for (int i = 0; i < mi.Mesh!.GetSurfaceCount(); i++)
+            {
+                int z = zones[i];
+                TintSurface(mi, i, z switch { 0 => low, 1 => top, 2 => rail, 3 => deck, 4 => ports, _ => guns }, soft: z >= 3);
+            }
         }
 
         static void ClearOverrides(MeshInstance3D mi)
@@ -172,18 +193,22 @@ public partial class SeaView
             for (int i = 0; i < mi.Mesh.GetSurfaceCount(); i++) mi.SetSurfaceOverrideMaterial(i, null);
         }
 
-        /// <summary>Cuts the mesh by the height of the triangle centres: 0 below the waterline (fraction <paramref name="wl"/> of the side height), 1 the sides, 2 the rail (the top 12 % of the sides and everything above).</summary>
-        static ArrayMesh SplitMesh(ArrayMesh orig, float wl, out Godot.Collections.Array<int> zones)
+        /// <summary>Cuts the hull mesh into zones, per triangle: the loose parts that sit near a cannon label are the cannons (barrel, carriage, wheels: small connected pieces) and the gun port frames (a small
+        /// boxy piece right at the label); of the rest, the upward-facing surface above the waterline is the deck; the others go by the height of the triangle centre: below the waterline (fraction
+        /// <paramref name="wl"/> of the side height), the sides, the rail (the top 12 % of the sides). Zone ids: 0 low, 1 sides, 2 rail, 3 deck, 4 ports, 5 guns.</summary>
+        static ArrayMesh SplitMesh(ArrayMesh orig, float wl, List<Vector3> labels, out Godot.Collections.Array<int> zones, out string info)
         {
             var res = new ArrayMesh();
             zones = new Godot.Collections.Array<int>();
             var box = orig.GetAabb();
             float y0 = box.Position.Y;
+            int nGun = 0, nPort = 0, nDeck = 0;
             for (int sf = 0; sf < orig.GetSurfaceCount(); sf++)
             {
                 var arr = orig.SurfaceGetArrays(sf);
                 var verts = arr[(int)Mesh.ArrayType.Vertex].AsVector3Array();
                 var idx = arr[(int)Mesh.ArrayType.Index].AsInt32Array();
+                var norms = arr[(int)Mesh.ArrayType.Normal].VariantType == Variant.Type.Nil ? null : arr[(int)Mesh.ArrayType.Normal].AsVector3Array();
                 var mat = orig.SurfaceGetMaterial(sf);
                 // the height of the sides is measured amidships (the castles and the bow rise higher): the rail is the top 12 % of it, the waterline a fraction of it
                 float zmin = float.MaxValue, zmax = float.MinValue, xmax = 0f, sideTop = float.MinValue;
@@ -191,14 +216,49 @@ public partial class SeaView
                 foreach (var v in verts) if (Math.Abs(v.Z - (zmin + zmax) / 2f) < (zmax - zmin) * 0.1f && Math.Abs(v.X) > xmax * 0.7f) sideTop = Math.Max(sideTop, v.Y);
                 if (sideTop <= y0) sideTop = y0 + box.Size.Y * 0.5f;
                 float h = Math.Max(0.01f, sideTop - y0), yWl = y0 + h * wl, yRail = sideTop - h * 0.12f;
-                var lists = new[] { new List<int>(), new List<int>(), new List<int>() };
+
+                // connected pieces (vertices welded by position: the texture seams duplicate them)
+                var key = new Dictionary<(int, int, int), int>(); var vid = new int[verts.Length];
+                for (int i = 0; i < verts.Length; i++)
+                {
+                    var k = ((int)Math.Round(verts[i].X * 500), (int)Math.Round(verts[i].Y * 500), (int)Math.Round(verts[i].Z * 500));
+                    if (!key.TryGetValue(k, out int id)) { id = key.Count; key[k] = id; }
+                    vid[i] = id;
+                }
+                var par = Enumerable.Range(0, key.Count).ToArray();
+                int Find(int x) { while (par[x] != x) { par[x] = par[par[x]]; x = par[x]; } return x; }
+                for (int t = 0; t + 2 < idx.Length; t += 3) { int a = Find(vid[idx[t]]), b = Find(vid[idx[t + 1]]), c = Find(vid[idx[t + 2]]); par[b] = a; par[c] = a; }
+                var comps = new Dictionary<int, List<int>>();
+                for (int t = 0; t + 2 < idx.Length; t += 3) { int r = Find(vid[idx[t]]); if (!comps.TryGetValue(r, out var l)) comps[r] = l = new(); l.Add(t); }
+                var compZone = new Dictionary<int, int>();
+                if (labels.Count > 0)
+                    foreach (var (r, l) in comps)
+                    {
+                        if (l.Count > 100) continue;
+                        var bb = new Aabb(verts[idx[l[0]]], Vector3.Zero);
+                        foreach (int t in l) for (int q = 0; q < 3; q++) bb = bb.Expand(verts[idx[t + q]]);
+                        var c = bb.GetCenter(); float near = labels.Min(p => c.DistanceTo(p));
+                        float mx = Math.Max(bb.Size.X, Math.Max(bb.Size.Y, bb.Size.Z)), mn = Math.Min(bb.Size.X, Math.Min(bb.Size.Y, bb.Size.Z));
+                        if (l.Count <= 60 && mx <= 1.3f && mn >= 0.45f && near <= 1.1f) { compZone[r] = 4; nPort++; }      // a boxy frame right at the cannon label
+                        else if (mx <= 2.8f && near <= 2.6f) { compZone[r] = 5; nGun++; }                                        // barrel, carriage, wheels, fittings
+                    }
+
+                var lists = new List<int>[6]; for (int z = 0; z < 6; z++) lists[z] = new List<int>();
                 for (int t = 0; t + 2 < idx.Length; t += 3)
                 {
                     float cy = (verts[idx[t]].Y + verts[idx[t + 1]].Y + verts[idx[t + 2]].Y) / 3f;
-                    var l = lists[cy < yWl ? 0 : cy >= yRail ? 2 : 1];
+                    int zone;
+                    if (compZone.TryGetValue(Find(vid[idx[t]]), out int cz)) zone = cz;
+                    else
+                    {
+                        float ny = norms != null ? (norms[idx[t]].Y + norms[idx[t + 1]].Y + norms[idx[t + 2]].Y) / 3f : (verts[idx[t + 1]] - verts[idx[t]]).Cross(verts[idx[t + 2]] - verts[idx[t]]).Normalized().Y;
+                        if (cy >= yWl && ny > 0.8f) { zone = 3; nDeck++; }
+                        else zone = cy < yWl ? 0 : cy >= yRail ? 2 : 1;
+                    }
+                    var l = lists[zone];
                     l.Add(idx[t]); l.Add(idx[t + 1]); l.Add(idx[t + 2]);
                 }
-                for (int z = 0; z < 3; z++)
+                for (int z = 0; z < 6; z++)
                 {
                     if (lists[z].Count == 0) continue;
                     var part = arr.Duplicate(false);
@@ -208,6 +268,7 @@ public partial class SeaView
                     zones.Add(z);
                 }
             }
+            info = $"{nGun} gun pieces, {nPort} port frames, {nDeck} deck triangles";
             return res;
         }
     }

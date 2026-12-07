@@ -577,6 +577,7 @@ void fragment() {
         static Vector3 Soften(Vector3 c, float keep) { float l = 0.3f * c.X + 0.59f * c.Y + 0.11f * c.Z; return new Vector3(l, l, l).Lerp(c, keep); }
         sun = Soften(sun, 0.35f); amb = Soften(amb, 0.6f);                                   // the script's sunset colours are far more saturated than the lit hull looks: keep the cloth near white
         var dir = WeatherFx.LastSunDir.LengthSquared() > 0.1f ? WeatherFx.LastSunDir.Normalized() : new Vector3(0.3f, 0.8f, 0.3f).Normalized();
+        ShipShading.SetLight(amb, col * (0.5f + 0.5f * up), dir);              // hulls: the raw weather colours (the cloth is softened below)
         if ((amb - sailAmbSet).Length() < 0.01f && (sun - sailSunSet).Length() < 0.01f && (dir - sailDirSet).Length() < 0.01f) return;
         sailAmbSet = amb; sailSunSet = sun; sailDirSet = dir;
         foreach (var s in ships)

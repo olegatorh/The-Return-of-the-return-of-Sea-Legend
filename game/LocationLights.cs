@@ -309,15 +309,19 @@ uniform vec4 lcol[4];
 uniform vec4 latt[4];
 varying vec3 wpos;
 varying vec3 wn;
+uniform float bump = 0.01;
+uniform float sharp = 0.6;
+" + ModelDetail.Glsl + @"
 void vertex() {
     wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
     wn = mat3(MODEL_MATRIX) * NORMAL;
 }
 void fragment() {
-    vec4 t = has_tex ? texture(tex, UV) : vec4(1.0);
+    vec4 t = has_tex ? sharp_tex(tex, UV, sharp) : vec4(1.0);
     if (scissor >= 0.0 && t.a < scissor) discard;
     vec3 n = normalize(wn);
-    vec3 lit = ambient + sun_color * max(dot(n, sun_dir), 0.0);
+    n = bump_normal(n, wpos, dot(t.rgb, vec3(0.299, 0.587, 0.114)), bump);       // folds, seams and buttons catch the light (ModelDetail)
+    vec3 lit = ambient * (0.9 + 0.2 * n.y) + sun_color * max(dot(n, sun_dir), 0.0);   // undersides (chin, sleeves, hem) a little darker: volume
     vec3 pl = vec3(0.0);
     for (int i = 0; i < 4; i++) {
         if (i >= nl) break;
@@ -352,6 +356,7 @@ void fragment() {
         if (src.AlbedoTexture != null) m.SetShaderParameter("tex", src.AlbedoTexture);
         else m.SetShaderParameter("has_tex", false);
         if (src.Transparency == BaseMaterial3D.TransparencyEnum.AlphaScissor) m.SetShaderParameter("scissor", 0.5f);
+        if (ModelDetail.Off) { m.SetShaderParameter("bump", 0f); m.SetShaderParameter("sharp", 0f); }
         return m;
     }
 
