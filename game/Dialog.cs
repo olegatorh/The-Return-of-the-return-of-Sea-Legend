@@ -37,6 +37,7 @@ public partial class DialogView : Control
     // the top part (frame top, head, name) and the body (frame strips, text, answers, mouse blocker), each scaled towards its own screen edge
     Control topPart = null!, bodyPart = null!;
     DialogFrame frameTop = null!;
+    HeadOverlay headOverlay = null!;
     float appliedScale = 1f;
 
     /// <summary>The frame runs from the left to the right edge of the visible area (dialog units; the original span is -39 .. 678), scaled by WideScale.</summary>
@@ -57,6 +58,7 @@ public partial class DialogView : Control
         nameLabel.Position = new Vector2(168f + dx, 26f);
         frame.SetSpan(l, r, TextX, TextW);
         frameTop.SetSpan(l, r, TextX, TextW);
+        headOverlay.QueueRedraw();          // the head bevel follows the moved head window (it was drawn once at the 4:3 place, beside the head)
         relayout = Math.Max(relayout, 1);
     }
 
@@ -104,7 +106,8 @@ public partial class DialogView : Control
         topPart.AddChild(frameTop);
         head = new DialogHead { Position = new Vector2(31, 28) };
         topPart.AddChild(head);
-        topPart.AddChild(new HeadOverlay(frameTop));
+        headOverlay = new HeadOverlay(frameTop);
+        topPart.AddChild(headOverlay);
         frame = new DialogFrame { MouseFilter = MouseFilterEnum.Ignore, Position = Vector2.Zero, Size = new Vector2(640, 480), Part = DialogFrame.Parts.Body };
         bodyPart.AddChild(frame);
         blocker = new Control { MouseFilter = MouseFilterEnum.Stop };           // the window takes the mouse clicks (nothing behind it is clicked)
