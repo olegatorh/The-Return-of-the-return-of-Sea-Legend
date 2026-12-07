@@ -909,7 +909,7 @@ public partial class XView : Control
             var p = Floats(P("position" + (i + 1)), 4);
             rects[i] = new Rect2(p[0], p[1], p[2] - p[0], p[3] - p[1]);
         }
-        return new FourImagesView(Ent, name, rects, P("oneString") ?? "", P("twoString") ?? "", (cmd, n) => Run(n, cmd, 0));
+        return new FourImagesView(Ent, name, rects, P("oneString") ?? "", P("twoString") ?? "", (cmd, n) => Run(n, cmd, 0), Tr);
     }
 
     V FindSave(V[] d)

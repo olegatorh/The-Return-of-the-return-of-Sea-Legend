@@ -21,9 +21,12 @@ public partial class FourImagesView : Control
     readonly List<Control> pieces = new();
     TextureRect? border;
 
-    public FourImagesView(Entity gameInterface, string nodeName, Rect2[] slotRects, string oneString, string twoString, Action<string, string> cmd)
+    /// <summary>The string service (common.ini): a caption without '#' is a string id (xi_four_img.cpp GetStringNum), e.g. the ship type "Frigate2" of ship.c.</summary>
+    readonly Func<string, string>? tr;
+
+    public FourImagesView(Entity gameInterface, string nodeName, Rect2[] slotRects, string oneString, string twoString, Action<string, string> cmd, Func<string, string>? translate = null)
     {
-        gi = gameInterface; node = nodeName; slots = slotRects; command = cmd;
+        gi = gameInterface; node = nodeName; slots = slotRects; command = cmd; tr = translate;
         strStyle = new[] { oneString, twoString };
         MouseFilter = MouseFilterEnum.Ignore;
         Name = nodeName;
@@ -90,6 +93,8 @@ public partial class FourImagesView : Control
             if (pic == null) continue;
             bool selectable = pic.Find("selected", false)?.Value != "0";
             var cell = new Control { Position = slots[i].Position, Size = slots[i].Size, MouseFilter = MouseFilterEnum.Pass, Modulate = selectable ? Colors.White : new Color(0.5f, 0.5f, 0.5f) };
+            AddChild(cell);                 // in the tree first: the captions are measured with the font they are drawn with
+            pieces.Add(cell);
             foreach (var k in new[] { "1", "2" })
             {
                 string? img = pic.Find("img" + k, false)?.Value;
@@ -107,15 +112,27 @@ public partial class FourImagesView : Control
                 var (font, off) = ParseStyle(strStyle[s]);
                 // xi_four_img.cpp: the string's anchor is the CENTRE of the slot + off.x; off.x < 0 = left-aligned from the anchor, > 0 = right-aligned to it, 0 = centred on it
                 float anchor = slots[i].Size.X / 2 + off.X, w = slots[i].Size.X;
-                var l = new Label { Text = txt.TrimStart('#'), Position = new Vector2(off.X < 0 ? anchor : off.X > 0 ? anchor - w : anchor - w / 2, off.Y), Size = new Vector2(w, 30), MouseFilter = MouseFilterEnum.Ignore,
+                var l = new Label { Text = txt[0] == '#' ? txt.Substring(1) : tr?.Invoke(txt) ?? txt, Position = new Vector2(off.X < 0 ? anchor : off.X > 0 ? anchor - w : anchor - w / 2, off.Y), Size = new Vector2(w, 30), MouseFilter = MouseFilterEnum.Ignore,
                     HorizontalAlignment = off.X < 0 ? HorizontalAlignment.Left : off.X > 0 ? HorizontalAlignment.Right : HorizontalAlignment.Center, ClipText = false };
                 // a caption wider than the slot ran over the captions next to the slot (cannons: "Посилений лагер" over "Шкода"): shrink it a little,
                 // then set a caption of several words in two lines (the last one stays where the single line was)
                 int px = Px(font), px0 = px;
-                var f = l.GetThemeDefaultFont();
-                float room = w - 12;      // inside the gold corners of the slot frame
+                cell.AddChild(l);
+                // the font the label really gets (the interface theme), not the engine default: measured with the default one, the translated ship types
+                // ("Посилений люгер") were judged to fit and ran over both sides of the slot
+                var f = l.GetThemeFont("font") ?? l.GetThemeDefaultFont();
+                float full = w - 28 - 6;      // between the gold corners of the slot frame (~14 units each, they cover the caption line), minus the outline
+                float room = off.X < 0 ? w - anchor - 9 : off.X > 0 ? anchor - 9 : full;      // an aligned caption has only the part of the slot beside its anchor
                 while (px > Math.Max(10, (int)(px0 * 0.8f)) && f.GetStringSize(l.Text, HorizontalAlignment.Left, -1, px).X > room) px--;
-                if (off.X == 0 && f.GetStringSize(l.Text, HorizontalAlignment.Left, -1, px).X > room)
+                bool centred = off.X == 0;
+                if (!centred && f.GetStringSize(l.Text, HorizontalAlignment.Left, -1, px).X > room)
+                {
+                    // a long translated name (the ship type under the ship of ship.c) does not fit beside the anchor: centred over the whole slot instead
+                    centred = true; room = full; px = px0;
+                    l.HorizontalAlignment = HorizontalAlignment.Center; l.Position = new Vector2(0, off.Y);
+                    while (px > Math.Max(10, (int)(px0 * 0.8f)) && f.GetStringSize(l.Text, HorizontalAlignment.Left, -1, px).X > room) px--;
+                }
+                if (centred && f.GetStringSize(l.Text, HorizontalAlignment.Left, -1, px).X > room)
                 {
                     if (l.Text.Trim().Contains(' '))
                     {
@@ -127,22 +144,19 @@ public partial class FourImagesView : Control
                         l.VerticalAlignment = VerticalAlignment.Bottom;
                         l.AddThemeConstantOverride("line_spacing", -2);
                         l.Size = new Vector2(room, 2 * lh);
-                        l.Position = new Vector2(2, off.Y + lh - 2 * lh);
+                        l.Position = new Vector2((w - room) / 2, off.Y - lh - 0.25f * lh);     // centred between the corners, lifted off the frame's bottom edge
                     }
                     else while (px > 9 && f.GetStringSize(l.Text, HorizontalAlignment.Left, -1, px).X > room) px--;
                 }
                 l.AddThemeFontSizeOverride("font_size", px);
                 l.AddThemeColorOverride("font_outline_color", Colors.Black);
                 l.AddThemeConstantOverride("outline_size", 3);
-                cell.AddChild(l);
             }
             int idx = i;
             cell.GuiInput += e =>
             {
                 if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }) { bool again = Current == idx; Current = idx; command("click", node); if (again) command("activate", node); }   // a second click on the chosen item activates it
             };
-            AddChild(cell);
-            pieces.Add(cell);
         }
         border = new TextureRect { Texture = Atlas.Get("ICONS", "select border"), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale, MouseFilter = MouseFilterEnum.Ignore };
         AddChild(border);
