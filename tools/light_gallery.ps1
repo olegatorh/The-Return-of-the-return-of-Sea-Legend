@@ -31,6 +31,7 @@ $Scenes = @(
     @{ N = 8;  Name = 'port_day';           Mods = '';           Args = "$load;--call=SetCurrentTime(12,0)@320;--call=DoReloadCharacterToLocation(QC_port,reload,reload1)@500;--shot-frame=1500" }
     @{ N = 9;  Name = 'sea_day';            Mods = '';           Args = "$load;--call=SetCurrentTime(12,0)@250;$ship;--call=SetPlayerShipLocation(184)@320;--goto=reload.reload1@400;--ctl=ChrAction@450;--sail=+1@700;--seapos=-681,-42,4.71@800;--shot-frame=1500" }
     @{ N = 10; Name = 'sea_night_lights';   Mods = 'sea_lights'; Args = "$load;--call=SetCurrentTime(22,0)@250;$ship;--call=SetPlayerShipLocation(184)@320;--goto=reload.reload1@400;--ctl=ChrAction@450;--sail=+1@700;--seapos=-681,-42,4.71@800;--shot-frame=1500" }
+    @{ N = 11; Name = 'deck_u24_night';     Mods = 'sea_lights'; Args = "$load;--call=SetCurrentTime(23,13)@250;$ship;--call=DoReloadCharacterToLocation(BOARDING_U_D2_D1_C_T24,goto,goto1)@400;--at=-14.33,3.29,-7.26,-1.98@700;--camdist=3;--shot-frame=1400" }
 )
 
 function File-Of($s) { '{0:00}_{1}.png' -f $s.N, $s.Name }

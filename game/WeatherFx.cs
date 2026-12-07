@@ -402,15 +402,20 @@ void fragment() {
         int cur = GInt(it, "iCurWeatherNum"); var o = Rec(it, cur);
         if (o == null || !it.Globals.TryGetValue("Weathers", out var ws) || ws.Arr == null) return -1;
         bool oStorm = Flag(o, "Storm"), oNight = Flag(o, "Night"), oRain = F(o, "Rain.NumDrops", 0f) > 0f;
+        // a record whose hours are over (a day record at 22 h after a long voyage or a wait) is replaced by one of the hour: day / night follow the clock then, not the old record
+        bool stale = !HourIn(o, hour);
         var t1 = new List<int>(); var t2 = new List<int>();
         for (int i = 0; i < ws.Arr.Length; i++)
         {
             var r = ws.Arr[i].Val.Attr;
             if (r == null || r.Get("hour") == null || Flag(r, "Skip") || Flag(r, "Storm") != oStorm || Flag(r, "Tornado") || !HourIn(r, hour)) continue;
-            if (Flag(r, "Night") != oNight) continue;
+            if (!stale && Flag(r, "Night") != oNight) continue;
             ((F(r, "Rain.NumDrops", 0f) > 0f) == oRain ? t1 : t2).Add(i);
         }
         var pool = t1.Count > 0 ? t1 : t2;
+        if (stale && pool.Count == 0)                                   // nothing of the same storm kind for this hour: any record of the hour
+            for (int i = 0; i < ws.Arr.Length; i++)
+                if (ws.Arr[i].Val.Attr is { } r && r.Get("hour") != null && !Flag(r, "Skip") && !Flag(r, "Tornado") && HourIn(r, hour)) pool.Add(i);
         if (HourIn(o, hour) && !pool.Contains(cur)) return -1;           // the current record is still valid for this hour and nothing of its own family is: stay
         return pool.Count == 0 ? -1 : pool[Random.Shared.Next(pool.Count)];
     }
@@ -444,7 +449,9 @@ void fragment() {
         if (GInt(it, "iCurWeatherHour") == hour) { lastHour = hour; return; }
         if (sail)
         {
-            string why = alarm || time - combatT < 120f ? "combat" : hoursSincePick < RepickHours ? "too soon (game hours)" : time - pickT < RepickSeconds ? "too soon (real seconds)" : "";
+            // never "too soon" or "combat" for a record that does not belong to this hour any more: the deck of a night boarding was lit by the noon sun of a stale record
+            bool stale = Rec(it, GInt(it, "iCurWeatherNum")) is { } curRec && !HourIn(curRec, hour);
+            string why = stale ? "" : alarm || time - combatT < 120f ? "combat" : hoursSincePick < RepickHours ? "too soon (game hours)" : time - pickT < RepickSeconds ? "too soon (real seconds)" : "";
             if (why.Length > 0) { if (time - blockLogT > 20f) { blockLogT = time; GD.Print($"[weather] repick blocked: {why} (hour {hour}, {hoursSincePick:0.0} h since the last record)"); } return; }
         }
         lastHour = hour;
