@@ -194,7 +194,8 @@ void fragment() {
         if (Off || !ModelFactory.ForwardPlus) return;
         var st = states.GetOrCreateValue(loc);
         float lvl = LocationLamps.Eased;                    // streets too: the town lamps / torches of the evening get a pool of light
-        bool outdoor = !loc.Indoor;
+        bool ownDeck = BoardingLights.UsesOwnLamps(loc);          // sea_lights: a cabin / deck below with its own lamps is lit like an interior (candles too)
+        bool outdoor = !loc.Indoor && !ownDeck;
         if (lvl <= 0.001f)
         {
             foreach (var p in st.Pools.Values) p.Node.Visible = false;
@@ -213,7 +214,7 @@ void fragment() {
             if (l.Type.Name.Equals("candle", StringComparison.OrdinalIgnoreCase)) r = Math.Min(r, 5f);
             var p = NewPool(loc, "IndoorLight_" + l.Type.Name, c, outdoor && !NightGrade.Old ? new Vector3(0.3f, 2.2f, 0.35f) : new Vector3(l.Type.Att0, l.Type.Att1, l.Type.Att2), r, outdoor ? (NightGrade.Old ? 0.13f : 0.02f) : 0.05f, outdoor ? (NightGrade.Old ? 3f : 5f) : 4.5f, outdoor && !NightGrade.Old ? 1f : 0f);
             p.Light = l; p.Node.Position = l.Pos;
-            if (BoardingLights.UsesOwnLamps(loc)) LeaveCharacters(p.Mat);          // sea_lights on a deck with its own lamps: the characters are lit smoothly in their material
+            if (ownDeck) LeaveCharacters(p.Mat);          // sea_lights on a deck with its own lamps: the characters are lit smoothly in their material
             st.Pools[l] = p;
             PoolAudit.Register(loc, outdoor ? "street" : "indoor", l.Origin + " [" + l.Type.Name + "]", l.Pos, r);
         }

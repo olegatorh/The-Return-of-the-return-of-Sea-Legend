@@ -61,8 +61,18 @@ void fragment() {
     /// <summary>The location's own lights (the script's lamps / candles of the decks below, the captain's cabin): the mod adds no lantern of its own there.</summary>
     static int OwnLamps(LocationView loc) => LocationLights.Lights.Count(l => ReferenceEquals(l.Owner, loc) && l.Type != LampType);
 
-    /// <summary>sea_lights is on and this deck lights itself with its own lamps (their pools then leave the characters out, IndoorLights).</summary>
-    public static bool UsesOwnLamps(LocationView loc) => Enabled && ModelFactory.ForwardPlus && !loc.Indoor && IsDeck(loc) && OwnLamps(loc) > 0;
+    /// <summary>The location script gives it a lamp model (models.day/night.fonar: cabins, the decks below, the hold, the forts): it has lamps of its own.</summary>
+    static bool HasFonar(LocationView loc)
+    {
+        var root = loc.Ent.Root;
+        return !string.IsNullOrEmpty(root.Find("models.night.fonar", false)?.Value) || !string.IsNullOrEmpty(root.Find("models.day.fonar", false)?.Value);
+    }
+
+    static bool OwnLight(LocationView loc) => HasFonar(loc) || OwnLamps(loc) > 0;
+
+    /// <summary>sea_lights is on and this deck / cabin lights itself with its own lamps: no mod lantern there; IndoorLights gives every own lamp (candles too) an
+    /// indoor pool that leaves the characters out.</summary>
+    public static bool UsesOwnLamps(LocationView loc) => Enabled && ModelFactory.ForwardPlus && !loc.Indoor && IsDeck(loc) && OwnLight(loc);
 
     public static void Tick(LocationView loc, Interp it, float dt)
     {
@@ -73,11 +83,16 @@ void fragment() {
         if (!st.Built)
         {
             st.Built = true;
-            int own = OwnLamps(loc);
-            if (own > 0) GD.Print($"[boardinglights] {root.Get("id")?.Value}: {own} own lamps of the location, no lanterns added");      // the existing lamps light the deck
+            if (OwnLight(loc)) GD.Print($"[boardinglights] {root.Get("id")?.Value}: own lamps of the location (fonar {HasFonar(loc)}, lights {OwnLamps(loc)}), no lanterns added");      // the existing lamps light the deck
             else Build(loc, st);
         }
-        if (st.Lamps.Count == 0) return;
+        else if (st.Lamps.Count > 0 && OwnLamps(loc) > 0)                                       // the script's lights came after the lanterns were hung: take them down
+        {
+            foreach (var q in st.Lamps) { LocationLights.Lights.Remove(q.Light); if (GodotObject.IsInstanceValid(q.Model.Root)) q.Model.Root.QueueFree(); }
+            st.Lamps.Clear();
+            GD.Print($"[boardinglights] {root.Get("id")?.Value}: own lamps appeared, lanterns removed");
+        }
+        if (st.Lamps.Count == 0) { SeaNightDim.ReleaseIfIdle(); return; }                     // no lanterns: the world is not dimmed (the deck before may have dimmed it)
         float lvl = LocationLamps.Eased;                          // the lanterns follow the evening
         SeaNightDim.Apply(loc, lvl, 0.8f);                         // a dark deck: the light lies in pools round the lanterns
         float world = 1f - 0.6f * lvl;
