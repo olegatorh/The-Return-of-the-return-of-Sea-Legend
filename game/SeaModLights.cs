@@ -21,7 +21,7 @@ public partial class SeaView
     /// </summary>
     sealed class ShipLightsMod : SeaMod
     {
-        sealed class Lamp { public Node3D Node = null!; public MeshInstance3D Glow = null!; public ShaderMaterial GlowMat = null!; public ShaderMaterial GlassMat = null!, FlameMat = null!; public StandardMaterial3D Brass = null!; public MeshInstance3D FlameNode = null!; public float Phase; public bool Pool; public MeshInstance3D? PoolNode; public ShaderMaterial? PoolMat; public float PoolK; }
+        sealed class Lamp { public LanternModel Model = null!; public MeshInstance3D Glow = null!; public ShaderMaterial GlowMat = null!; public float Phase; public bool Pool; public MeshInstance3D? PoolNode; public ShaderMaterial? PoolMat; public float PoolK; }
         sealed class Set { public Node3D Root = null!; public readonly List<Lamp> Lamps = new(); public float K; }
 
         bool lanterns = true, muzzle = true;
@@ -33,7 +33,7 @@ public partial class SeaView
         readonly HashSet<ShipRt> dark = new();
         readonly Dictionary<ShipRt, float> shotAt = new();
         readonly HashSet<(ShipRt, ShipRt)> noticed = new();
-        static Shader? glowShader, glassShader;
+        static Shader? glowShader;
         Texture2D? iconOut, iconOutSel, iconOn, iconOnSel;
         int lastLit = -1, lastPools = -1;
         bool forceDark = System.Environment.GetEnvironmentVariable("SEADOGS_LIGHTSOUT") == "1";
@@ -87,8 +87,7 @@ public partial class SeaView
                     float fl = 0.88f + 0.12f * MathF.Sin(Now * 7.3f + l.Phase) * MathF.Sin(Now * 3.1f + l.Phase * 1.7f);
                     float k = set.K * fl;
                     l.Glow.Visible = set.K > 0.01f;
-                    l.GlassMat.SetShaderParameter("level", k * SeaNightDim.Boost); l.FlameMat.SetShaderParameter("level", k * SeaNightDim.Boost); l.FlameNode.Visible = set.K > 0.01f;
-                    l.Brass.AlbedoColor = BrassColor * (1f - 0.55f * level);
+                    l.Model.SetLevel(set.K > 0.01f ? k : 0f, 1f - 0.55f * level, SeaNightDim.Boost);
                     if (l.Glow.Visible) { l.GlowMat.SetShaderParameter("level", k * SeaNightDim.Boost); lit++; }
                     if (l.PoolNode != null && l.PoolMat != null)
                     {
@@ -115,18 +114,16 @@ public partial class SeaView
             return set;
         }
 
-        static readonly Color BrassColor = new(0.46f, 0.33f, 0.13f);
-
         /// <summary>The lanterns of a ship, placed from its model: the bow is where the bowsprit is, the stern the other end of the hull; every lantern stands on the real deck height under it.</summary>
         Set Build(ShipRt s)
         {
             glowShader ??= new Shader { Code = GlowCode };
-            glassShader ??= new Shader { Code = GlassCode };
             var set = new Set { Root = new Node3D { Name = "ShipLights" } };
             s.Node.AddChild(set.Root);
             // the hull box in the node's space (the first child is the hull "korpus"), and its upward-facing triangles (the decks) to find the floor under a lantern
             Aabb box = default; bool have = false;
             var deckTris = new List<(Vector3 a, Vector3 b, Vector3 c)>();
+            var hullV = new List<Vector3>();
             var hullNode = s.Node.GetChildren().OfType<Node3D>().FirstOrDefault(n => n.Name != "ShipLights");
             if (hullNode != null)
             {
@@ -142,6 +139,7 @@ public partial class SeaView
                     {
                         var arr = mi.Mesh.SurfaceGetArrays(sf);
                         var verts = arr[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+                        foreach (var hv in verts) hullV.Add(xf * hv);
                         var idx = arr[(int)Mesh.ArrayType.Index].AsInt32Array();
                         for (int t = 0; t + 2 < idx.Length; t += 3)
                         {
@@ -179,59 +177,63 @@ public partial class SeaView
                 }
                 return best > float.MinValue ? best : def;
             }
-            float Stand(float x, float z, float pole, float h) => FloorAt(x, z, deckY) + pole + h * 0.5f;
             float scale = Math.Clamp(L / 28f, 0.8f, 2.2f);                                    // larger ships carry larger lanterns
-            float hs = 0.95f * scale, hm2 = 0.6f * scale;
-            AddLamp(set, new Vector3(0f, Stand(0f, sternZ, 1.1f * scale, hs), sternZ), hs, 1.1f * scale, FloorAt(0f, sternZ, deckY), new Color(1f, 0.72f, 0.36f), true, 1.0f, 1.0f);
-            if (main != null) AddLamp(set, main.Node.Position + new Vector3(0f, main.Top * 0.9f, 0f), hm2 * 0.8f, 0f, 0f, new Color(1f, 0.85f, 0.55f), false, 0f, 0f);
-            AddLamp(set, new Vector3(0f, Stand(0f, bowZ, 0.8f * scale, hm2), bowZ), hm2, 0.8f * scale, FloorAt(0f, bowZ, deckY), new Color(1f, 0.7f, 0.34f), false, 0f, 0f);
-            float midZ = main != null ? main.Node.Position.Z : (zStern + zBow) / 2f;
-            foreach (int side in new[] { 1, -1 })
+            float hs = 0.62f * scale, hm2 = 0.45f * scale;
+            // the bulwark at (side, z): the outer half width of the hull at the height of the bulwark (90th percentile of the hull points there: guns and
+            // channels sticking out do not count) and the top of the bulwark there
+            (float x, float top, float floor) Rail(int side, float z)
             {
-                float x = side * hw * 0.78f;
-                AddLamp(set, new Vector3(x, Stand(x, midZ, 0.7f * scale, hm2), midZ), hm2, 0.7f * scale, FloorAt(x, midZ, deckY), new Color(1f, 0.66f, 0.3f), side > 0, 0.8f, 0.85f);
+                float floor = FloorAt(side * hw * 0.5f, z, deckY);
+                var xs = hullV.Where(v => Math.Abs(v.Z - z) < 0.7f && v.Y > floor + 0.15f && v.Y < floor + 2.6f).Select(v => v.X * side).Where(x => x > 0f).OrderBy(x => x).ToList();
+                if (xs.Count < 4) return (side * hw * 0.85f, floor + 1.0f, floor);
+                float xo = xs[(int)(xs.Count * 0.9f)];
+                float top = hullV.Where(v => Math.Abs(v.Z - z) < 0.7f && v.X * side > xo - 0.5f && v.Y > floor && v.Y < floor + 2.6f).Select(v => v.Y).DefaultIfEmpty(floor + 1f).Max();
+                return (side * xo, top, floor);
             }
+            // the taffrail: the aftmost hull points near the middle line above the stern deck, and their top
+            float sternFloor = FloorAt(0f, sternZ, deckY);
+            var aft = hullV.Where(v => Math.Abs(v.X) < Math.Max(0.6f, hw * 0.3f) && v.Y > sternFloor + 0.15f && v.Y < sternFloor + 3f).Select(v => v.Z * sternSign).OrderBy(z => z).ToList();
+            float tz = aft.Count > 4 ? aft[(int)(aft.Count * 0.95f)] * sternSign : zStern;
+            float ttop = hullV.Where(v => Math.Abs(v.X) < Math.Max(0.6f, hw * 0.3f) && Math.Abs(v.Z - tz) < 0.8f && v.Y > sternFloor && v.Y < sternFloor + 3f).Select(v => v.Y).DefaultIfEmpty(sternFloor + 1f).Max();
+            // the stern lantern hangs aft of the taffrail on a bracket fixed to it
+            {
+                float arm = 0.55f * scale;
+                var toWall = new Vector3(0f, 0f, -sternSign);
+                var pos = new Vector3(0f, ttop + hs * 0.15f, tz + sternSign * arm);
+                AddLamp(set, pos, hs, toWall, arm, LanternModel.ArmHeight(hs) + hs * 0.15f + 0.5f * scale, new Color(1f, 0.72f, 0.36f), true, 1.0f, 1.0f);
+            }
+            float midZ = main != null ? main.Node.Position.Z : (zStern + zBow) / 2f;
+            var zs = new List<(float z, bool pool)> { (midZ, true) };
+            if (L > 30f) zs.Add((midZ + (bowZ - midZ) * 0.6f, false));
+            foreach (var (z, pool) in zs)
+                foreach (int side in new[] { 1, -1 })
+                {
+                    var (x, top, floor) = Rail(side, z);
+                    float arm = 0.3f * scale, inner = x - side * 0.18f * scale;                    // the bulwark's inner face
+                    var pos = new Vector3(inner - side * arm, top + hm2 * 0.2f, z);                 // the lantern hangs inboard, just above the rail
+                    AddLamp(set, pos, hm2, new Vector3(side, 0f, 0f), arm, LanternModel.ArmHeight(hm2) + hm2 * 0.2f + 0.45f * scale, new Color(1f, 0.66f, 0.3f), pool, 0.8f, 0.85f);
+                }
             Log($"lanterns of {s.TypeName}: hull y {box.Position.Y:0.0}..{box.End.Y:0.0} z {box.Position.Z:0.0}..{box.End.Z:0.0}, stern at {(sternSign > 0 ? "+z" : "-z")}, deck y {deckY:0.0}, {deckTris.Count} floor faces, stern floor {FloorAt(0f, sternZ, deckY):0.0}");
             return set;
         }
 
-        /// <summary>One lantern: a brass ship's lantern (base, glass with bars, cone cap with a ring, a flame inside), on a post of <paramref name="pole"/> metres down to <paramref name="floorY"/> (no post for a masthead lamp), plus a small halo sprite.</summary>
-        void AddLamp(Set set, Vector3 pos, float h, float pole, float floorY, Color col, bool pool, float poolK, float radiusScale)
+        /// <summary>One lantern: an iron cage lantern (LanternModel) on a bracket fixed to the bulwark / taffrail (<paramref name="toWall"/>, <paramref name="arm"/>), plus a small halo sprite.</summary>
+        void AddLamp(Set set, Vector3 pos, float h, Vector3 toWall, float arm, float staffDown, Color col, bool pool, float poolK, float radiusScale)
         {
             var lamp = new Lamp { Phase = Random.Shared.NextSingle() * 20f };
-            lamp.Node = new Node3D { Position = pos, Name = "Lantern" };
-            set.Root.AddChild(lamp.Node);
-            lamp.Brass = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = BrassColor };
-            lamp.GlassMat = new ShaderMaterial { Shader = glassShader };
-            lamp.GlassMat.SetShaderParameter("col", new Vector3(col.R, col.G, col.B));
-            lamp.FlameMat = new ShaderMaterial { Shader = glassShader };
-            lamp.FlameMat.SetShaderParameter("col", new Vector3(1f, 0.93f, 0.62f));
-            float gH = h * 0.5f, gR = h * 0.17f;
-            MeshInstance3D Part(Mesh mesh, Material mat, Vector3 at) { var m = new MeshInstance3D { Mesh = mesh, MaterialOverride = mat, Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }; lamp.Node.AddChild(m); return m; }
-            Part(new CylinderMesh { TopRadius = gR, BottomRadius = gR * 1.08f, Height = gH, RadialSegments = 10, Rings = 1 }, lamp.GlassMat, Vector3.Zero);                                // the glass
-            lamp.FlameNode = Part(new SphereMesh { Radius = gR * 0.55f, Height = gR * 1.5f, RadialSegments = 8, Rings = 4 }, lamp.FlameMat, new Vector3(0f, -gH * 0.08f, 0f));        // the flame
-            Part(new CylinderMesh { TopRadius = gR * 1.25f, BottomRadius = gR * 1.4f, Height = h * 0.09f, RadialSegments = 10 }, lamp.Brass, new Vector3(0f, -gH / 2f - h * 0.045f, 0f));   // the base
-            Part(new CylinderMesh { TopRadius = gR * 0.22f, BottomRadius = gR * 1.45f, Height = h * 0.2f, RadialSegments = 10 }, lamp.Brass, new Vector3(0f, gH / 2f + h * 0.1f, 0f));      // the cone cap
-            Part(new TorusMesh { InnerRadius = gR * 0.28f, OuterRadius = gR * 0.45f, Rings = 10, RingSegments = 5 }, lamp.Brass, new Vector3(0f, gH / 2f + h * 0.2f + gR * 0.3f, 0f)).RotationDegrees = new Vector3(90f, 0f, 0f);   // the ring
-            for (int i = 0; i < 4; i++)                                                                                                                                              // the bars of the cage
-            {
-                float a = MathF.PI / 4f + i * MathF.PI / 2f;
-                Part(new BoxMesh { Size = new Vector3(h * 0.025f, gH * 1.02f, h * 0.025f) }, lamp.Brass, new Vector3(MathF.Cos(a) * gR * 1.04f, 0f, MathF.Sin(a) * gR * 1.04f));
-            }
-            if (pole > 0f)
-            {
-                float top = pos.Y - gH / 2f - h * 0.09f, len = Math.Max(0.2f, top - floorY);
-                set.Root.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = h * 0.03f, BottomRadius = h * 0.045f, Height = len, RadialSegments = 6 }, MaterialOverride = lamp.Brass, Position = new Vector3(pos.X, floorY + len / 2f, pos.Z), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Name = "LanternPost" });
-            }
+            lamp.Model = LanternModel.Build(set.Root, pos, h, toWall, arm, staffDown, col);
             lamp.GlowMat = new ShaderMaterial { Shader = glowShader, RenderPriority = 12 };
             lamp.GlowMat.SetShaderParameter("col", new Vector3(col.R, col.G, col.B));
-            lamp.GlowMat.SetShaderParameter("size", h * 1.7f * glowSize);
+            lamp.GlowMat.SetShaderParameter("size", h * 1.4f * glowSize);
             lamp.GlowMat.SetShaderParameter("level", 0f);
             lamp.Glow = new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One }, MaterialOverride = lamp.GlowMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, ExtraCullMargin = 50f, Visible = false, Name = "Glow" };
-            lamp.Node.AddChild(lamp.Glow);
+            lamp.Glow.Position = lamp.Model.FlameLocal;
+            lamp.Model.Root.AddChild(lamp.Glow);
             if (pool)
             {
-                var (node, mat) = IndoorLights.MakePool(lamp.Node, "ShipLightPool", new Color(1f, 0.62f, 0.28f), new Vector3(0.3f, 2.2f, 0.35f), poolRadius * radiusScale, 0.02f);        // the town street lamp pool (IndoorLights outdoors)
+                var (node, mat) = IndoorLights.MakePool(lamp.Model.Root, "ShipLightPool", new Color(1f, 0.62f, 0.28f), new Vector3(0.3f, 2.2f, 0.35f), poolRadius * radiusScale, 0.02f);        // the town street lamp pool (IndoorLights outdoors)
+                node.Position = lamp.Model.FlameLocal;
+                IndoorLights.SetShadows(mat, 16, 0.2f, 1.2f, 0.4f * h / 0.45f);                 // crisp shadows of the crew, the guns and the rigging
                 lamp.PoolNode = node; lamp.PoolMat = mat; lamp.PoolK = poolK; lamp.Pool = true;
             }
             set.Lamps.Add(lamp);
@@ -416,16 +418,6 @@ void fragment() {
             }
             return ImageTexture.CreateFromImage(img);
         }
-
-        const string GlassCode = @"
-shader_type spatial;
-render_mode unshaded, cull_back;
-uniform vec3 col = vec3(1.0, 0.72, 0.36);
-uniform float level = 0.0;
-void fragment() {
-    float g = 0.75 + 0.5 * (1.0 - abs(UV.y - 0.5) * 2.0);
-    ALBEDO = mix(vec3(0.10, 0.11, 0.12), col * 1.25 * g, clamp(level, 0.0, 1.0));
-}";
 
         const string GlowCode = @"
 shader_type spatial;

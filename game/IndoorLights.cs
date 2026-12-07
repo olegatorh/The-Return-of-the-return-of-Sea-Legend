@@ -40,6 +40,11 @@ uniform float floor_k = 0.04;
 uniform float tex_k = 4.5;       // how much of the surface colour is lit (the texture stays visible)
 uniform vec3 inv_tint = vec3(1.0);   // 1 / (the night colour of the world materials): the surface colour is brought back to its own colour, so that warm light is warm on a blue-lit wall (not a grey-lilac mix)
 uniform float soft = 0.0;
+uniform int sh_steps = 6;         // line-of-sight samples (6: the town lamps; the ship lanterns use more for crisp shadows of the characters)
+uniform float sh_k = 0.35;        // light left behind one occluding sample
+uniform float sh_thick = 1000.0;  // an occluder counts only when it is at most this far in front of the ray (no false shadow from things far in front of it)
+uniform float sh_skip = 0.0;      // metres next to the lamp that are not sampled (the lantern's own cage and bracket)
+uniform bool sh_hard = false;     // true: one occluding sample is enough (a hard shadow)
 uniform float occl_k = 0.0;      // 1: outdoor pools check facing and line of sight (no light through a wall / gate)        // 1: a soft cap of the pool strength (no blown-out white next to a lamp)
 void fragment() {
     float d = texture(depth_tex, SCREEN_UV).x;
@@ -65,8 +70,10 @@ void fragment() {
     if (occl_k > 0.5 && lit > 0.0005) {
         vec3 st = wp + n * 0.12;
         float vis = 1.0;
-        for (int i = 1; i <= 6; i++) {
-            vec3 sp = mix(st, lpos, float(i) / 8.0);
+        float f_end = sh_skip > 0.0 ? max(0.0, 1.0 - sh_skip / max(dist, 0.001)) * float(sh_steps + 2) / float(sh_steps + 1) : 1.0;
+        for (int i = 1; i <= 32; i++) {
+            if (i > sh_steps) break;
+            vec3 sp = mix(st, lpos, float(i) / float(sh_steps + 2) * f_end);
             vec4 v4 = VIEW_MATRIX * vec4(sp, 1.0);
             vec4 c4 = PROJECTION_MATRIX * v4;
             vec2 uv = c4.xy / c4.w * 0.5 + 0.5;
@@ -75,7 +82,8 @@ void fragment() {
             if (sd <= 0.00001) continue;
             vec4 sv = INV_PROJECTION_MATRIX * vec4(uv * 2.0 - 1.0, sd, 1.0);
             float scene_z = -sv.z / sv.w;
-            if (scene_z < -v4.z - 0.3) vis *= 0.35;
+            float dz = -v4.z - scene_z;
+            if (dz > 0.3 && dz < sh_thick) vis = sh_hard ? min(vis, sh_k) : vis * sh_k;
         }
         lit *= vis;
     }
@@ -102,6 +110,12 @@ void fragment() {
         || type.StartsWith("torchlight", StringComparison.OrdinalIgnoreCase) || type.Equals("lamp", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A light volume for other night effects (window spill): the node (visible = false at first) and its material (parameters gain, lpos).</summary>
+    /// <summary>Crisp screen-space shadows for a pool (the lanterns of sea_lights): many samples, a hard edge, only near occluders (characters, guns, barrels), the lamp's own cage skipped.</summary>
+    public static void SetShadows(ShaderMaterial m, int steps, float k, float thick, float skip)
+    {
+        m.SetShaderParameter("sh_steps", steps); m.SetShaderParameter("sh_k", k); m.SetShaderParameter("sh_thick", thick); m.SetShaderParameter("sh_skip", skip); m.SetShaderParameter("sh_hard", true);
+    }
+
     public static (MeshInstance3D node, ShaderMaterial mat) MakePool(Node parent, string name, Color col, Vector3 att, float radius, float floorK)
     {
         var p = NewPool(parent, name, col, att, radius, floorK, 5f, 1f);
