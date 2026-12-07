@@ -1,9 +1,11 @@
 # Screenshots of every UI view of the game (interface screens, HUDs, dialog, world map) for the UI review (docs/UI_VIEWS.md).
 # Each view is one Godot run: load saves\quicksave.sdsave, open the view through its script launcher or a test hook, take a screenshot.
-# usage: powershell -ExecutionPolicy Bypass -File tools\capture_ui.ps1 [-Only <regex of view names>] [-Out <folder>] [-Hidden]
+# usage: powershell -ExecutionPolicy Bypass -File tools\capture_ui.ps1 [-Only <regex of view names>] [-Out <folder>] [-Show] [-Resolution 1280x720]
+# The runs are invisible (a private Windows desktop, tools\HiddenDesktop.ps1) and silent (dummy audio driver); -Show puts the window on screen with sound.
 # Output: <Out>\<view>.png, <Out>\logs\<view>.log, <Out>\index.tsv (view, ok, interface ini files opened, problems).
-param([string]$Only = '', [string]$Out = '', [switch]$Hidden, [switch]$SheetOnly)   # -SheetOnly: only rebuild contact_sheet.png / index.html from the existing shots
+param([string]$Only = '', [string]$Out = '', [switch]$Show, [switch]$Hidden, [switch]$SheetOnly, [string]$Resolution = '1280x720')   # -SheetOnly: only rebuild contact_sheet.png / index.html from the existing shots
 $root = Split-Path $PSScriptRoot -Parent
+. "$PSScriptRoot\HiddenDesktop.ps1"      # Start-Hidden: runs on a private desktop, nothing on the user's screen
 if (-not $Out) { $Out = Join-Path $root 'ui_shots' }
 New-Item -ItemType Directory -Force $Out, (Join-Path $Out 'logs') | Out-Null
 $godot = "$root\godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe"
@@ -14,7 +16,10 @@ $env:SEADOGS_NOMODS = '1'                          # the plain game: mods change
 $Q = @('--ctl=Quick_Load@200', '--call=initTutMainCharacterShip()@300')                          # every view starts in the quicksave with a ship
 $S = $Q + @('--call=SetPlayerShipLocation(184)@320', '--goto=reload.reload1@400', '--ctl=ChrAction@450', '--sail=+1@700')   # leave the town port: at sea
 $M = $S + @('--seapos=-600,-101,4.71@720', '--ctl=BI_MapEnter@1000', '--ctl=BI_MapEnter@1100')                             # sea -> world map
-$E = '#Cayman+Commander'                                                                         # an enemy captain / commandant for the capture screens
+# the quicksave hero has the sword out (first-quest mutiny) and no dialog partner nearby: talk to the Antigua tavern keeper, as the quest tests do
+$T = @('--ctl=Quick_Load@200', '--set=Characters[0].location.from_sea=Antigua_port@256', '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300',
+       '--call=LAi_SetFightMode(#Blaze,0)@560', '--dialog=Ronald_Shorter@600')
+$E = '#Cayman+Commander'                                                                        # an enemy captain / commandant for the capture screens
 function Call([string]$fn, [int]$shot = 520) { return , ($Q + @("--call=$fn@400", "--shot-frame=$shot")) }
 
 # name, group, user args, timeout (s), extra env (name=value;...)
@@ -84,9 +89,8 @@ $views = @(
     # --- HUDs and windows drawn by the engine (not xinterface) ---
     @('land_hud',       'hud',       ($Q + @('--shot-frame=420')), 150, ''),
     @('land_commands',  'hud',       ($Q + @('--key=Enter@400', '--shot-frame=470')), 150, ''),
-    # the quicksave hero has the sword out (first-quest mutiny) and no dialog partner nearby: the Antigua tavern keeper, as the quest tests do
-    @('dialog',         'hud',       @('--ctl=Quick_Load@200', '--set=Characters[0].location.from_sea=Antigua_port@256', '--call=DoReloadCharacterToLocation(Antigua_Tavern,reload,reload1)@300',
-                                       '--call=LAi_SetFightMode(#Blaze,0)@560', '--dialog=Ronald_Shorter@600', '--shot-frame=760'), 150, ''),
+    # the dialog window (after one answer)
+    @('dialog',         'hud',       ($T + @('--answer=1@760', '--shot-frame=900')), 150, ''),
     @('sea_hud',        'hud',       ($S + @('--shot-frame=950')), 240, ''),
     # the telescope shows ship information only with a ship in view: meet a world map encounter, park its ship abeam (as the boarding tests do)
     @('sea_telescope',  'hud',       ($M + @('--mappos=-193,768,0@1200', '--act@1250', '--seapos=-110,100,0@2400', '--duel@2450', '--shot-frame=2700')), 300, 'SEADOGS_SCOPE=2500;SEADOGS_DUELDIST=120'),
@@ -102,10 +106,10 @@ foreach ($v in $views) {
     $shot = Join-Path $Out "$name.png"; $log = Join-Path $Out "logs\$name.log"
     Remove-Item $shot, $log, "$log.err" -ErrorAction SilentlyContinue
     $set = @(); foreach ($kv in ($envs -split ';' | Where-Object { $_ })) { $k, $val = $kv -split '=', 2; Set-Item "Env:$k" $val; $set += $k }
-    $pos = if ($Hidden) { '9000,9000' } else { '320,180' }
+    $win = if ($Show) { @('--position', '320,180') } else { @('--audio-driver', 'Dummy') }      # on a private desktop and silent unless -Show
     Write-Host "== $name" -NoNewline
-    $p = Start-Process $godot -ArgumentList (@('--path', "`"$root\game`"", '--position', $pos, '--resolution', '1280x720', '--') + $uargs + @("--shot=$shot")) `
-        -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru -NoNewWindow
+    $gargs = @('--path', "`"$root\game`"") + $win + @('--resolution', $Resolution, '--') + $uargs + @("--shot=$shot")
+    $p = if ($Show) { Start-Process $godot -ArgumentList $gargs -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru -NoNewWindow } else { Start-Hidden $godot $gargs $log "$log.err" }
     if (-not $p.WaitForExit($timeout * 1000)) { $p.Kill() }
     foreach ($k in $set) { Remove-Item "Env:$k" }
     $text = (Get-Content $log, "$log.err" -Encoding UTF8 -ErrorAction SilentlyContinue) -join "`n"

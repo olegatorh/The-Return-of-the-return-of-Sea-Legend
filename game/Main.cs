@@ -215,6 +215,8 @@ public partial class Main : Node
         seaClockStep = Math.Max(0.05f, Cfg("SeaClockStep", "SEADOGS_CLOCKSTEP", 8f));
         if (gs?.Get("HitStop") is { } hsv && float.TryParse(hsv.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var hsm)) CharacterView.HitStopMs = Math.Clamp(hsm, 0f, 200f);          // settings.ini [game] HitStop = ms of the fighters freeze on a landed blow (0 = off)
         CharacterView.LoadComfort(gs);          // settings.ini [game] AutoAim / InputBuffer
+        DialogView.LoadUiSettings(settings.Sections.TryGetValue("ui", out var uis) ? uis : null);       // settings.ini [ui] DialogScale
+        XView.LoadUiSettings(uis);                                                                        // [ui] InterfaceScale
         SeaView.LoadAiGunSettings(gs);          // settings.ini [game] AIPartialFire / AIPartialMinReady
         if (gs?.Get("WaterShader") is { } wsh) SeaSurface.Boujie = !wsh.Trim().Equals("classic", StringComparison.OrdinalIgnoreCase);
         if (System.Environment.GetEnvironmentVariable("SEADOGS_WATER") is { } wenv) SeaSurface.Boujie = !wenv.Equals("classic", StringComparison.OrdinalIgnoreCase);
@@ -1334,6 +1336,7 @@ public partial class Main : Node
             GetViewport().GetTexture().GetImage().SavePng(shotPath);
             if (GameAssets.Prof) GD.Print($"[load] ModelFactory.Build total: {ModelFactory.TotalBuildMs:0} ms in {ModelFactory.BuildCount} models; main-thread texture work {GameAssets.DecodeCount} textures, {GameAssets.DecodeMs:0} ms; startup to screenshot {Time.GetTicksMsec()} ms");
             GD.Print("[main] screenshot saved: " + shotPath + $" (fps {Engine.GetFramesPerSecond():0})");
+            if (System.Environment.GetEnvironmentVariable("SEADOGS_TEXTAUDIT") == "1") TextAudit.Run(this);       // font sizes / overflowing texts of the UI review
             foreach (var kv in host.It.MessageStats.Where(k => !host.It.EntityHandlers.ContainsKey(k.Key.Split('|')[0].Trim())).OrderByDescending(k => k.Value).Take(40)) GD.Print($"[nohandler] {kv.Value}x {kv.Key}");
             GD.Print($"[main] TimeScale={host.It.TimeScale}, locations={locations.Count}, entities alive: " + string.Join(", ", host.It.Entities.Where(en => !en.Deleted).GroupBy(en => en.Class).Select(g => g.Key + "x" + g.Count())));
             foreach (var ch in GetChildren()) GD.Print($"[tree] {ch.Name} {ch.GetType().Name} children={ch.GetChildCount()} queued={ch.IsQueuedForDeletion()}");
