@@ -32,3 +32,6 @@ gamedata/
 saves_test/
 
 videos/
+
+# screenshots of every UI view (tools/capture_ui.ps1), regenerated for each review
+ui_shots/
