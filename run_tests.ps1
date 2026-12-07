@@ -4,10 +4,12 @@
 #   ./run_tests.ps1 -Intro     + the reference intro run from the main menu into the first location (~3 min), same checks
 #   ./run_tests.ps1 -Sea       + sea scenarios from saves/quicksave (town port): leave the port, sail, moor again; sea -> world map -> sea (~2 min)
 #   ./run_tests.ps1 -Contracts + engine contract audit (tools/contract_audit.py -> docs/CONTRACTS.md), run after the other runs so it sees fresh logs
-param([switch]$Smoke, [switch]$Intro, [switch]$Sea, [switch]$Hidden, [switch]$Contracts, [switch]$Quest, [switch]$Stages3, [switch]$Quests, [switch]$Rules, [switch]$Cameras, [switch]$Quiet)
+#   Game windows run on a private Windows desktop (tools/HiddenDesktop.ps1: never on the user's screen) and silent (dummy audio driver); -Show puts them in the middle of the screen with sound to watch a run (-Hidden = the default, kept for old command lines)
+param([switch]$Smoke, [switch]$Intro, [switch]$Sea, [switch]$Hidden, [switch]$Show, [switch]$Contracts, [switch]$Quest, [switch]$Stages3, [switch]$Quests, [switch]$Rules, [switch]$Cameras, [switch]$Quiet)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $fail = 0
+. "$root\tools\HiddenDesktop.ps1"      # Start-Hidden: game runs on a private Windows desktop, nothing on the user's screen
 
 # -Quiet: print only failures and the final verdict (saves tokens when an AI agent reads the output)
 function Say([string]$text, [string]$color = 'Cyan') { if (-not $Quiet) { Write-Host $text -ForegroundColor $color } }
@@ -55,8 +57,8 @@ function Invoke-Godot([string]$name, [string[]]$userArgs, [int]$timeoutSec, [str
     $log = "$root\game\smoke_$name.log"
     Remove-Item $shot, $log -ErrorAction SilentlyContinue
     Say "== godot run '$name'"
-    $p = Start-Process $godot -ArgumentList (@('--path', "`"$root\game`"") + $(if ($Hidden) { @('--position', '9000,9000', '--resolution', '1280x720') } else { @('--position', '320,180', '--resolution', '1280x720') }) + @('--') + $userArgs + @("--shot=smoke_$name.png")) `
-        -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru -NoNewWindow
+    $gargs = @('--path', "`"$root\game`"") + $(if ($Show) { @('--position', '320,180', '--resolution', '1280x720') } else { @('--resolution', '1280x720', '--audio-driver', 'Dummy') }) + @('--') + $userArgs + @("--shot=smoke_$name.png")
+    $p = if ($Show) { Start-Process $godot -ArgumentList $gargs -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru -NoNewWindow } else { Start-Hidden $godot $gargs $log "$log.err" }
     if (-not $p.WaitForExit($timeoutSec * 1000)) { $p.Kill(); Write-Host "[$name] TIMEOUT after $timeoutSec s" -ForegroundColor Red; return 1 }
     $text = (Get-Content $log, "$log.err" -Encoding UTF8 -ErrorAction SilentlyContinue) -join "`n"
     $bad = $text -split "`n" | Where-Object { $_ -match '^\[errors\]|^\[unresolved\]|UNRESOLVED function IDoExit|SCRIPT ERROR|^ERROR: System\.|Unhandled exception|^ERROR: Invalid polygon data' }
