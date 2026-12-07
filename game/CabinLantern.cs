@@ -45,6 +45,7 @@ public sealed class CabinLantern
         c.Root = new Node3D { Name = "CabinLantern", Position = hook, Rotation = new Vector3(0f, MathF.Atan2(-dir.Z, dir.X), 0f) };
         parent.AddChild(c.Root);
         c.body = (StandardMaterial3D)bodyProto.Duplicate();
+        LeavePools(c.body);
         c.Root.AddChild(new MeshInstance3D { Mesh = bodyMesh, MaterialOverride = c.body, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Name = "Body" });
         glassShader ??= new Shader { Code = GlassCode };
         c.glass = new ShaderMaterial { Shader = glassShader, RenderPriority = 11 };
@@ -53,6 +54,7 @@ public sealed class CabinLantern
         c.FlameLocal = flameAt;
         // the bracket (the cabin model has its own on the cabin walls; here it is made): local +x is the wall
         var iron = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.16f, 0.13f, 0.1f) };
+        LeavePools(iron);
         c.iron = iron;
         void Box(Vector3 size, Vector3 at) => c.Root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = iron, Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         const float T = 0.022f, Rise = 0.06f;
@@ -66,11 +68,21 @@ public sealed class CabinLantern
     /// <summary>Flame level <paramref name="k"/> (0 out .. 1 burning), world brightness <paramref name="world"/> (the night tint of the scene).</summary>
     public void SetLevel(float k, float world, float boost)
     {
-        float r = world + 0.6f * k, g = world + 0.3f * k, b = Math.Max(0f, world - 0.3f * k);          // the panes of the body are lit yellow by the candle
-        body.AlbedoColor = new Color(r, g, b);
-        iron.AlbedoColor = new Color(0.16f, 0.13f, 0.1f) * (world + 0.4f * k);
+        // the body is lit like the walls round it, with only a touch of its candle (as the cabin's own lanterns, cap_fn.gm, look in the game): a bright orange
+        // body (world + 0.6 k) made the lantern glow like a toy on the dark deck
+        body.AlbedoColor = new Color(world * (1f + 0.35f * k), world * (1f + 0.15f * k), world * (1f - 0.1f * k));
+        iron.AlbedoColor = new Color(0.16f, 0.13f, 0.1f) * (world + 0.15f * k);
         glass.SetShaderParameter("level", k * boost);
         glass.SetShaderParameter("world", world);
+    }
+
+    /// <summary>The lantern writes the characters' stencil value: the light pools (IndoorLights.LeaveCharacters) skip it, so its own pool does not light it up bright orange.</summary>
+    static void LeavePools(StandardMaterial3D m)
+    {
+        m.StencilMode = BaseMaterial3D.StencilModeEnum.Custom;
+        m.StencilFlags = (int)BaseMaterial3D.StencilFlagsEnum.Write;
+        m.StencilCompare = BaseMaterial3D.StencilCompareEnum.Always;
+        m.StencilReference = CharShading.Stencil;
     }
 
     static void Load()
@@ -142,13 +154,15 @@ public sealed class CabinLantern
     const string GlassCode = @"
 shader_type spatial;
 render_mode unshaded, cull_disabled;
+stencil_mode write, compare_always, 64;
 uniform sampler2D tex : source_color, filter_linear_mipmap;
 uniform float level = 0.0;
 uniform float world = 1.0;
 void fragment() {
     vec3 t = texture(tex, UV).rgb;
-    // candle light through the glass: warm yellow; scaled so that no channel passes white (yellow, never white)
-    vec3 c = t * world * 0.5 + vec3(1.0, 0.55, 0.1) * (0.35 + 0.65 * dot(t, vec3(0.333))) * level * 1.3;
+    // candle light through the glass (fonar.tga, a pale beige texture that the cabin's light paints deep orange-red): amber, the pane shading kept, never white
+    // linear colour: (1, 0.22, 0.06) shows as the deep orange of the cabin's lanterns (sRGB ~0.85, 0.4, 0.1); a milder tint showed pale peach
+    vec3 c = t * vec3(1.0, 0.22, 0.06) * (world * 0.3 + level * 0.5);
     ALBEDO = c / max(1.0, max(c.r, max(c.g, c.b)));
 }";
 }

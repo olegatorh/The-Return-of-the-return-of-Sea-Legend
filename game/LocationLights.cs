@@ -258,10 +258,23 @@ public static class LocationLights
             float h = Fl(r.Find("Sun.HeightAngle", false)?.Value, 0.8f), az = Fl(r.Find("Sun.AzimuthAngle", false)?.Value, 0f);
             dir = new Vector3(MathF.Cos(az) * MathF.Cos(h), MathF.Sin(h), -MathF.Sin(az) * MathF.Cos(h)).Normalized();
         }
-        else if (indoor) { amb = new Color(0.42f, 0.4f, 0.38f); sun = new Color(0.18f, 0.17f, 0.15f); dir = new Vector3(0.3f, 0.9f, 0.3f).Normalized(); }
+        // interiors: a warm, dimmer ambient (the rooms are lit by candles and the hearth; a neutral grey 0.42 made white shirts and faces pale grey next to
+        // orange walls) - the lamps (point lights, x IndoorCharK) carry the light
+        else if (indoor) { amb = IndoorAmb; sun = IndoorSun; dir = new Vector3(0.3f, 0.9f, 0.3f).Normalized(); }
         else { amb = new Color(0.9f, 0.9f, 0.9f); sun = new Color(0, 0, 0); dir = Vector3.Up; }
+        if (w == null && indoor != Indoor) Version++;
+        Indoor = w == null && indoor;
         if (amb != Ambient || sun != SunColor || dir != SunDir) { Ambient = amb; SunColor = sun; SunDir = dir; Version++; }
     }
+
+    static readonly bool OldIndoor = System.Environment.GetEnvironmentVariable("SEADOGS_OLDINDOOR") == "1";
+    static Color IndoorAmb => OldIndoor ? new Color(0.42f, 0.4f, 0.38f) : new Color(0.3f, 0.22f, 0.15f);
+    static Color IndoorSun => OldIndoor ? new Color(0.18f, 0.17f, 0.15f) : new Color(0.1f, 0.08f, 0.06f);
+    /// <summary>Strength of the lamps on the characters in interiors (the light pools no longer light the characters there: they are lit smoothly here).</summary>
+    public static float IndoorCharK => OldIndoor ? 1f : 1.8f;
+    public static float IndoorWrap => OldIndoor ? 0.35f : 0.15f;
+    /// <summary>The current scene is an interior without a weather (set by <see cref="SyncWeather"/>).</summary>
+    public static bool Indoor;
 }
 
 /// <summary>
@@ -290,6 +303,7 @@ uniform vec3 ambient = vec3(0.9);
 uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);
 uniform vec3 sun_color = vec3(0.0);
 uniform int nl = 0;
+uniform float wrap_min = 0.35;     // light on the side turned away from a lamp (interiors 0.15: the side away from the hearth falls into shade)
 uniform vec4 lpos[4];
 uniform vec4 lcol[4];
 uniform vec4 latt[4];
@@ -314,7 +328,7 @@ void fragment() {
             // wrapped, smooth N.L (no hard terminator on the low-poly models) and a fade to the range instead of a cut
             float wrap = smoothstep(-0.6, 1.0, dot(n, d / dist));
             float edge = 1.0 - smoothstep(0.7 * lpos[i].w, lpos[i].w, dist);
-            pl += lcol[i].rgb * att * edge * (0.35 + 0.65 * wrap);
+            pl += lcol[i].rgb * att * edge * (wrap_min + (1.0 - wrap_min) * wrap);
         }
     }
     // soft knee on the strongest channel, the hue kept: a lantern next to a character does not blow the facing triangles out (nor bleach the warm light grey)
@@ -366,6 +380,7 @@ void fragment() {
                     m.SetShaderParameter("ambient", new Vector3(a.R, a.G, a.B));
                     m.SetShaderParameter("sun_color", new Vector3(s.R, s.G, s.B));
                     m.SetShaderParameter("sun_dir", LocationLights.SunDir);
+                    m.SetShaderParameter("wrap_min", LocationLights.Indoor ? LocationLights.IndoorWrap : 0.35f);
                 }
             }
             int n = LocationLights.Lights.Count == 0 ? 0 : LocationLights.Pick(at + new Vector3(0, 1f, 0), pick, tmp);
@@ -376,7 +391,8 @@ void fragment() {
             {
                 var l = pick[i]; var t = l.Type;
                 pos[i] = new Vector4(l.Pos.X, l.Pos.Y, l.Pos.Z, t.Range);
-                col[i] = new Vector4(t.Color.R * l.K * l.Gain, t.Color.G * l.K * l.Gain, t.Color.B * l.K * l.Gain, 0);
+                float ik = LocationLights.Indoor ? LocationLights.IndoorCharK : 1f;
+                col[i] = new Vector4(t.Color.R * l.K * l.Gain * ik, t.Color.G * l.K * l.Gain * ik, t.Color.B * l.K * l.Gain * ik, 0);
                 att[i] = new Vector4(t.Att0, t.Att1, t.Att2, 0);
             }
             foreach (var m in mats)

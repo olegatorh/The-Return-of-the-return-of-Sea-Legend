@@ -149,6 +149,7 @@ void fragment() {
     }
 
     /// <summary>The pool skips the pixels of the characters (stencil <see cref="CharShading.Stencil"/>); the uniforms set so far are kept. SEADOGS_POOLCHARS=1: no-op.</summary>
+    static readonly bool OldIndoorPools = System.Environment.GetEnvironmentVariable("SEADOGS_OLDINDOOR") == "1";
     public static void LeaveCharacters(ShaderMaterial m)
     {
         shaderNoChars ??= new Shader { Code = Code.Replace("fog_disabled;", $"fog_disabled;\nstencil_mode read, compare_not_equal, {CharShading.Stencil};") };
@@ -214,7 +215,7 @@ void fragment() {
             if (l.Type.Name.Equals("candle", StringComparison.OrdinalIgnoreCase)) r = Math.Min(r, 5f);
             var p = NewPool(loc, "IndoorLight_" + l.Type.Name, c, outdoor && !NightGrade.Old ? new Vector3(0.3f, 2.2f, 0.35f) : new Vector3(l.Type.Att0, l.Type.Att1, l.Type.Att2), r, outdoor ? (NightGrade.Old ? 0.13f : 0.02f) : 0.05f, outdoor ? (NightGrade.Old ? 3f : 5f) : 4.5f, outdoor && !NightGrade.Old ? 1f : 0f);
             p.Light = l; p.Node.Position = l.Pos;
-            if (ownDeck) LeaveCharacters(p.Mat);          // sea_lights on a deck with its own lamps: the characters are lit smoothly in their material
+            if (ownDeck || (!outdoor && !OldIndoorPools)) LeaveCharacters(p.Mat);      // interiors too: the pools' per-triangle depth normals made the characters blotchy and pale          // sea_lights on a deck with its own lamps: the characters are lit smoothly in their material
             st.Pools[l] = p;
             PoolAudit.Register(loc, outdoor ? "street" : "indoor", l.Origin + " [" + l.Type.Name + "]", l.Pos, r);
         }
