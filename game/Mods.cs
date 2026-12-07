@@ -192,6 +192,11 @@ public static class Mods
         // script patches: only enabled mods, lowest priority first, so the higher one works on top of the lower one's result (after the PROGRAM overlays: an overlay file is the base)
         host.Pp.Patches.Log = s => GD.Print(s);
         host.Pp.Patches.DumpDir = System.Environment.GetEnvironmentVariable("SEADOGS_PATCHDUMP");
+        // core patches (port fixes of the original scripts that do not belong to any mod, always on, applied first so the mods work on top): core_patches/*.patch
+        string coreDir = Path.Combine(portDir, "core_patches");
+        if (Directory.Exists(coreDir))
+            foreach (var pf in Directory.GetFiles(coreDir, "*.patch").OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                host.Pp.Patches.Add("core", StormScript.ScriptPatchSet.Load(pf, "core_patches/" + Path.GetFileName(pf)));
         foreach (var m in Active)
             foreach (var p in m.Patches)
             {

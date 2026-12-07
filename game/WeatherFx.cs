@@ -155,6 +155,13 @@ void fragment() {
         AddChild(layer);
     }
 
+    /// <summary>The 3D effects and the screen layers (lightning flash, rain drops on the lens) off / on: CanvasLayers do not follow the node's Visible.</summary>
+    public void SetShown(bool shown)
+    {
+        Visible = shown;
+        foreach (var c in GetChildren()) if (c is CanvasLayer cl) cl.Visible = shown;
+    }
+
     static float F(Attr? a, string k, float def) => a?.Find(k, false)?.Value is { Length: > 0 } v ? Conv.ParseFloatPrefix(v) : def;
 
     /// <summary>Set by Main every frame: the active location is an interior (no environment.weather: tavern, house, shop, church, dungeon, cabin) - no rain, drops, splashes or flashes there.</summary>

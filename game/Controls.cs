@@ -122,6 +122,18 @@ public static class Ctl
 
     /// <summary>Does what the original "+" handler (seadogs.c, TimeScaleFaster) does for its top step: TimeScaleCounter 36 = x10 (the limit with the map enter locked; on the world map
     /// the original caps the counter at 8 = x3), the perk TimeSpeed marks the accelerated time, the log shows the factor; the second press goes back to x1.</summary>
+    /// <summary>The world map takes the game speed from the script (SetTimeScale), so an x10 left from the sea (the port key, or the "+" control while a boarding / sea battle lasted)
+    /// would make the map and its clock run x10. The original caps the counter at 8 (x3) on the map, so entering the map with a higher counter returns the game to x1.</summary>
+    public static void ClampSpeedForMap()
+    {
+        if (it == null || !it.Globals.TryGetValue("TimeScaleCounter", out var counter)) return;
+        if ((int)Conv.ToFloat(counter.Val) <= 8 && it.TimeScale <= 3.01f) return;      // the counter and the real scale can disagree (the counter is script state, the scale is set by SetTimeScale)
+        counter.Val = V.Int(0);
+        it.CallTop("SetTimeScale", V.Float(1f));
+        if (Conv.ToInt(it.CallTop("IsPerkIntoList", V.Str("TimeSpeed"))) != 0) it.CallTop("DelPerkFromActiveList", V.Str("TimeSpeed"));
+        GD.Print("[map] game speed above the map limit on entering the map: back to x1");
+    }
+
     public static void ToggleSpeed10()
     {
         if (it == null || !it.Globals.TryGetValue("TimeScaleCounter", out var counter)) return;

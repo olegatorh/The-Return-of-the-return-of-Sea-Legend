@@ -84,6 +84,7 @@ public partial class WorldMapView : Node3D
         encs.Clear(); encHooked = false;
         ClearStorms(); ui.Close();
         scene?.QueueFree(); scene = null; shipNode = null; ent = null; built = false; inside = "";
+        leaving = false;
         Cam.Current = false;
         tintLayer.Visible = false; pubH = pubM = pubS = lastTintHour = -1;
         hud.Set(false, "", 0, 0);
@@ -111,6 +112,7 @@ public partial class WorldMapView : Node3D
     void Build()
     {
         built = true;
+        Ctl.ClampSpeedForMap();
         scene = new Node3D { Name = "MapScene" };
         AddChild(scene);
         var root = Root!;
@@ -247,7 +249,8 @@ public partial class WorldMapView : Node3D
             if (Keys.Down("SeaRight")) turn += 1f;
         }
         // an open interface screen or the map's own window freezes the map (the original freezes the execute layers: EngineLayersOffOn)
-        bool run = input && !ui.IsOpen;
+        if (leaving && (leavingT += dt) > 3f) { leaving = false; GD.Print("[map] leaving: the map was not closed in 3 s, time runs again"); }
+        bool run = input && !ui.IsOpen && !leaving;          // after an accepted exit the map is frozen until the script deletes it (the original stops the map while it fades out)
         for (int rep = 0, reps = run ? MapSpeed : 1; rep < reps; rep++)         // SEADOGS_MAPSPEED=N: N map steps per frame (long-run tests)
         {
         if (run && dt > 0f)
@@ -566,7 +569,14 @@ public partial class WorldMapView : Node3D
         if (MeetNearShip()) return;                // Enter next to a ship meets it (WdmPlayerShip::ExitFromMap)
         GD.Print("[map] exit to sea" + (inside.Length > 0 ? " at " + inside : " (open sea)"));
         it.FireEvent("ExitFromWorldMap");
+        // wdmReloadToSea refuses while wdmLockReload is set (a pending salary / colony screen); otherwise the sea is on its way: no more map time from here,
+        // or a NextDay on the frames before the map is deleted opens the salary screen and an unpaid crew's mutiny reloads to the deck on top of the loading sea
+        bool locked = it.Globals.TryGetValue("wdmLockReload", out var lk) && lk.Val.I != 0;
+        if (!locked && Active && System.Environment.GetEnvironmentVariable("SEADOGS_MAPEXITRUN") != "1") {          // SEADOGS_MAPEXITRUN=1: the old behaviour (A/B)
+            leaving = true; leavingT = 0f; GD.Print("[map] leaving: map time stopped"); }
     }
+
+    bool leaving; float leavingT;
 
     void LogIslandLand(Attr isls)
     {
