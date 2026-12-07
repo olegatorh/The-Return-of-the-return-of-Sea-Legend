@@ -129,7 +129,7 @@ public static class LocationLights
             };
             l.CoronaNode = new MeshInstance3D
             {
-                Mesh = new QuadMesh { Size = SoftCorona ? new Vector2(t.CoronaSize * 1.1f, t.CoronaSize * 1.1f) : new Vector2(t.CoronaSize * 2f, t.CoronaSize * 2f) },
+                Mesh = new QuadMesh { Size = SoftCorona ? new Vector2(t.CoronaSize * 0.65f, t.CoronaSize * 0.65f) : new Vector2(t.CoronaSize * 2f, t.CoronaSize * 2f) },
                 MaterialOverride = l.CoronaMat,
                 Position = l.Pos,
                 Name = "Corona_" + t.Name,
@@ -196,8 +196,8 @@ public static class LocationLights
                     // a small warm halo with a bright yellow-orange core, not the star-burst; visible at ANY distance: no range cutoff, no distance fade (the old corona fell to 0 at coronaRange
                     // and was switched off beyond it: lamps "appeared" when the hero came closer). Far away the sprite grows a little so that it stays a visible point.
                     float aa = Math.Clamp(dev * l.Gain, 0f, 1f);
-                    l.CoronaMat.AlbedoColor = new Color(1f, 0.68f, 0.3f, aa * 0.8f);
-                    float far = Math.Max(1f, dist * 0.012f / Math.Max(t.CoronaSize * 1.1f, 0.2f));
+                    l.CoronaMat.AlbedoColor = new Color(1f, 0.68f, 0.3f, aa * 0.55f);          // 0.8 and 1.1 x coronaSize (2026-12-07): halos filled the cabins
+                    float far = Math.Max(1f, dist * 0.012f / Math.Max(t.CoronaSize * 0.65f, 0.2f));
                     l.CoronaNode.Scale = new Vector3(dev * far, dev * far, dev * far);
                     if (l.Gain > 0.01f) { cn++; cb += l.Gain; }
                     continue;
@@ -271,7 +271,7 @@ public static class LocationLights
     static Color IndoorAmb => OldIndoor ? new Color(0.42f, 0.4f, 0.38f) : new Color(0.3f, 0.22f, 0.15f);
     static Color IndoorSun => OldIndoor ? new Color(0.18f, 0.17f, 0.15f) : new Color(0.1f, 0.08f, 0.06f);
     /// <summary>Strength of the lamps on the characters in interiors (the light pools no longer light the characters there: they are lit smoothly here).</summary>
-    public static float IndoorCharK => OldIndoor ? 1f : 1.8f;
+    public static float IndoorCharK => OldIndoor ? 1f : 1.5f;
     public static float IndoorWrap => OldIndoor ? 0.35f : 0.15f;
     /// <summary>The current scene is an interior without a weather (set by <see cref="SyncWeather"/>).</summary>
     public static bool Indoor;

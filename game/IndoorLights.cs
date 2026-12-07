@@ -19,7 +19,10 @@ public static class IndoorLights
 {
     static readonly bool Off = System.Environment.GetEnvironmentVariable("SEADOGS_NOINDOORLIGHTS") != null;
     static readonly float K = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_INDOORK"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var k) ? k : 1f;
-    const float MaxRadius = 8.5f;                   // a pool never reaches further than this (a heater's range is 40 m)
+    // a pool never reaches further than this (a heater's range is 40 m); 8.5 m / candles 5 m / full strength lit whole cabins from wall to wall:
+    // since 2026-12-07 5.5 m / 3.2 m at 0.6 of the strength (SEADOGS_OLDPOOLS=1: as before)
+    static readonly bool OldPools = System.Environment.GetEnvironmentVariable("SEADOGS_OLDPOOLS") == "1";
+    static readonly float MaxRadius = OldPools ? 8.5f : 5.5f, CandleRadius = OldPools ? 5f : 3.2f, IndoorPoolK = OldPools ? 1f : 0.6f;
     const float PlayerRadius = 5.5f;
     public static readonly Color Amber = new(1f, 0.46f, 0.12f);        // the colour of every flame / lamp pool
     const float OutdoorRadius = 6.5f, OutdoorK = 2.6f;     // a street lamp: a wider, softer pool than a candle
@@ -212,7 +215,7 @@ void fragment() {
             float mx = Math.Max(c.R, Math.Max(c.G, c.B));
             c = NightGrade.Old ? new Color(c.R / mx, c.G / mx, c.B / mx).Lerp(new Color(1f, 0.82f, 0.58f), 0.35f) : new Color(c.R / mx, c.G / mx, c.B / mx).Lerp(Amber, 0.5f);       // the colour only (strength comes from the attenuation): warm amber, never white
             float r = Math.Min(outdoor ? (NightGrade.Old ? 9f : OutdoorRadius) : MaxRadius, Math.Max(2.5f, l.Type.Range));
-            if (l.Type.Name.Equals("candle", StringComparison.OrdinalIgnoreCase)) r = Math.Min(r, 5f);
+            if (l.Type.Name.Equals("candle", StringComparison.OrdinalIgnoreCase)) r = Math.Min(r, CandleRadius);
             var p = NewPool(loc, "IndoorLight_" + l.Type.Name, c, outdoor && !NightGrade.Old ? new Vector3(0.3f, 2.2f, 0.35f) : new Vector3(l.Type.Att0, l.Type.Att1, l.Type.Att2), r, outdoor ? (NightGrade.Old ? 0.13f : 0.02f) : 0.05f, outdoor ? (NightGrade.Old ? 3f : 5f) : 4.5f, outdoor && !NightGrade.Old ? 1f : 0f);
             p.Light = l; p.Node.Position = l.Pos;
             if (ownDeck || (!outdoor && !OldIndoorPools)) LeaveCharacters(p.Mat);      // interiors too: the pools' per-triangle depth normals made the characters blotchy and pale          // sea_lights on a deck with its own lamps: the characters are lit smoothly in their material
@@ -224,7 +227,7 @@ void fragment() {
         foreach (var kv in st.Pools.ToArray())
         {
             if (!GodotObject.IsInstanceValid(kv.Value.Node) || !LocationLights.Lights.Contains(kv.Key)) { if (GodotObject.IsInstanceValid(kv.Value.Node)) kv.Value.Node.QueueFree(); st.Pools.Remove(kv.Key); continue; }
-            float g = lvl * kv.Key.Gain * kv.Key.K * K * (outdoor ? (NightGrade.Old ? 1.3f : OutdoorK) : 1f);
+            float g = lvl * kv.Key.Gain * kv.Key.K * K * (outdoor ? (NightGrade.Old ? 1.3f : OutdoorK) : IndoorPoolK);
             kv.Value.Node.Visible = g > 0.01f;
             kv.Value.Mat.SetShaderParameter("gain", g);
             kv.Value.Mat.SetShaderParameter("lpos", kv.Value.Node.GlobalPosition);
