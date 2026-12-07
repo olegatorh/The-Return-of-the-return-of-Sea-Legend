@@ -1042,7 +1042,27 @@ public partial class XView : Control
     {
         if (cosPage != null && GodotObject.IsInstanceValid(cosPage)) return;
         if (ShipyardPatch.ViewedChar(it) is not { } chr) return;
-        cosPage = new ShipCosmeticsPage(chr, () => { cosPage = null; SelectNode(ShipyardPatch.Node); });
+        // the paint is paid: gold per changed part by the class of the ship (class 7 = 250, class 1 = 1750 per part unit) x the mod's PriceScale (0 = free), the yard master gets it
+        float scale = Mods.Find("ship_cosmetics")?.CfgF("PriceScale", 1f) ?? 1f;
+        int cls = it.Globals.TryGetValue("ShipsTypes", out var st) && st.Arr != null && int.TryParse(chr.Find("Ship.Type", false)?.Value, out int ti) && ti >= 0 && ti < st.Arr.Length
+            ? Conv.ToInt(V.Str(st.Arr[ti].Val.Attr?.Get("Class")?.Value ?? "4")) : 4;
+        int unit = (int)Math.Round(250 * Math.Clamp(8 - cls, 1, 7) * Math.Max(0f, scale));
+        Attr? PlayerChr() => it.Globals.TryGetValue("Characters", out var cs) && cs.Arr is { Length: > 0 } ? cs.Arr[0].Val.Attr : null;
+        int Gold() => PlayerChr() is { } pc ? Conv.ToInt(V.Str(pc.Find("Money", false)?.Value ?? "0")) : 0;
+        bool Pay(int gold)
+        {
+            if (PlayerChr() is not { } pc || gold > Gold()) return false;
+            pc.Find("Money", true)!.Value = (Gold() - gold).ToString();
+            if (it.Globals.TryGetValue("rShipMaster", out var rm) && rm.Val.Attr is { } master) master.Find("money", true)!.Value = (Conv.ToInt(V.Str(master.Find("money", false)?.Value ?? "0")) + gold).ToString();
+            if (it.Globals.TryGetValue("GameInterface", out var gi) && gi.Val.Attr is { } g)
+            {
+                g.Find("strings.Money", true)!.Value = it.CallTop("MakeMoneyShow", V.Int(Gold()), V.Str(""), V.Str(" ")).ToString();
+                if (master0() is { } m) g.Find("strings.ShipyardMoney", true)!.Value = it.CallTop("MakeMoneyShow", V.Int(Conv.ToInt(V.Str(m.Find("money", false)?.Value ?? "0"))), V.Str(""), V.Str(" ")).ToString();
+            }
+            return true;
+        }
+        Attr? master0() => it.Globals.TryGetValue("rShipMaster", out var rm) ? rm.Val.Attr : null;
+        cosPage = new ShipCosmeticsPage(chr, () => { cosPage = null; SelectNode(ShipyardPatch.Node); }, Gold, Pay, unit);
         AddChild(cosPage);
     }
 
