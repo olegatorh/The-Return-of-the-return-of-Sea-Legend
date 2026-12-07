@@ -8,10 +8,14 @@ Every view the player can see, with where it comes from and how to open it, so e
 (git-ignored): `<view>.png`, `index.html` (gallery by group), `contact_sheet.png` (all views on one picture), `index.tsv` (view, ok, ini files opened,
 problems), `logs\`. The view names below are the file names. Mods are off in the captures.
 
+**Text audit:** capture with `SEADOGS_TEXTAUDIT=1` (`game/TextAudit.cs` logs every visible Label / Button / RichTextLabel: font size in screen pixels,
+box, overflow, overlaps), then `python -I tools/text_audit.py` writes `ui_shots/text_audit.md` (per view: sizes, texts under 12 px, overflowing or overlapping
+texts). Texts drawn by custom views (formatted lists, key glyphs, HUD drawing) are not covered.
+
 ## How the UI is built (what an upgrade has to touch)
 | Kind | Layout source | Drawn by | Notes |
 |---|---|---|---|
-| **Interface screens** (`xinterface`) | `RESOURCE/INI/INTERFACES/<name>.ini`: node list in a 640x480 virtual screen; logic in `PROGRAM/INTERFACE/<name>.c` | `game/XInterface.cs` (+ `ScrollImage`, `FourImages`, `Slider`, `FormattedListView`, `ScrollerView`, `ScrollBarView`, `EditBox`, `KeyChooserView`, `ContextHelp`) | The port shows the 640x480 core on a 720x540 canvas, centred on a wide window (`game/UiLayout.cs`): the screen stays a 4:3 block, the 3D scene shows at the sides |
+| **Interface screens** (`xinterface`) | `RESOURCE/INI/INTERFACES/<name>.ini`: node list in a 640x480 virtual screen; logic in `PROGRAM/INTERFACE/<name>.c` | `game/XInterface.cs` (+ `ScrollImage`, `FourImages`, `Slider`, `FormattedListView`, `ScrollerView`, `ScrollBarView`, `EditBox`, `KeyChooserView`, `ContextHelp`) | The port shows the 640x480 core on a 720x540 canvas, centred on a wide window (`game/UiLayout.cs`): the screen stays a 4:3 block, the 3D scene shows at the sides. **vanilla+** (the port's only UI, replaces the original layout): the whole block at `settings.ini [ui] InterfaceScale` (0.85; 1 = the original size) of the window height; edge-following nodes (`bAbsoluteRectangle`), full-area pictures and frames reach the window edges (`XView.ApplySnaps`) |
 | **HUDs** | pixel positions written by the scripts (`BATTLE_INTERFACE/*.c`), designed for 800x600 | `LandHud`, `LogHud`, `BattleInterface`, `SeaHud`, `SeaNavigator`, `SeaMiniMap`, `SeaTelescope`, `SeaCommands`, `ActivePerks` | Scaled by 540/600 (`UiLayout.Hud`), anchored to the real screen edges |
 | **Dialog window** | engine class `dialog`; text and answers from the script | `game/Dialog.cs`, `DialogHead.cs` | |
 | **World map UI** | no ini: the engine draws it | `game/WorldMap.cs`, `WorldMapUi.cs` | Info panel and key hints are new in the port |
@@ -106,7 +110,7 @@ C# class; **Review** = state for the UI work (`todo` / `in review` / `redesigned
 |---|---|---|---|---|---|---|
 | 58 | `land_hud` | Land HUD + message log | on land | `LandHud.cs`, `LogHud.cs` | todo | portrait and action icon bottom left |
 | 59 | `land_commands` | Land command menu | Enter on land | `LandHud.cs` | todo | |
-| 60 | `dialog` | Dialog window | talk to an NPC | `Dialog.cs`, `DialogHead.cs` | todo | |
+| 60 | `dialog` | Dialog window | talk to an NPC | `Dialog.cs`, `DialogHead.cs` | in review | vanilla+: the original carved frame over the whole window width at `[ui] DialogScale` 0.7 |
 | 61 | `sea_hud` | Sea HUD | at sea | `BattleInterface.cs`, `SeaHud.cs`, `SeaNavigator.cs`, `SeaMiniMap.cs` | todo | squadron top left, navigator top right |
 | 63 | `sea_commands` | Sea command bar | Enter at sea | `SeaCommands.cs` | todo | |
 | 62 | `sea_telescope` | Telescope | telescope at sea | `SeaTelescope.cs` | todo | **capture not right yet**: zoomed view, no ship information |
