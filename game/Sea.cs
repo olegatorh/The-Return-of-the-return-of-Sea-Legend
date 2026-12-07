@@ -84,6 +84,7 @@ public partial class SeaView : Node3D
         hud.SetPickHandler(Pick);
         AddChild(Cam);
         Cam.Current = false;
+        if (BattleFx.Enabled) _ = Fx;                  // exists from the start: the particle service hands it the explosions
     }
 
     // ------------------------------------------------------------------ helpers
@@ -563,6 +564,7 @@ public partial class SeaView : Node3D
         profLast = System.Diagnostics.Stopwatch.GetTimestamp();
         rockDt = dt;
         ModsTick(dt);
+        fx?.Tick(dt);
         foreach (var s in ships.ToList())
         {
             var sh = s.Chr.Find("Ship", false);

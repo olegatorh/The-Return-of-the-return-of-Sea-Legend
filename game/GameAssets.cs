@@ -134,7 +134,7 @@ public static class GameAssets
     /// texture, tiling), baked into the colour: depth in any weather, where the sun-only normal maps do nothing under clouds or in shade. SEADOGS_NOCAVITY=1 turns it off.</summary>
     public static bool Cavity = System.Environment.GetEnvironmentVariable("SEADOGS_NOCAVITY") != "1";
     public static float CavityStrength = 1.3f;
-    static readonly System.Text.RegularExpressions.Regex NoRelief = new("bump|caust|corona|glow|sky|water|sea|foam|spark|fire|smoke|flare|light|shadow|sun|moon|star|cloud|reflect|env",
+    static readonly System.Text.RegularExpressions.Regex NoRelief = new("bump|caust|corona|glow|explos|splash|blast|spark|particle|sky|water|sea|foam|spark|fire|smoke|flare|light|shadow|sun|moon|star|cloud|reflect|env",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
 
     static bool IsReliefTexture(string name, Image img) => !name.Contains('\\') && img.GetWidth() >= 64 && img.GetHeight() >= 64 && !NoRelief.IsMatch(name);

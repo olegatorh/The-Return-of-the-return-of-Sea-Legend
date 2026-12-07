@@ -194,6 +194,9 @@ public partial class ParticleService : Node3D
     /// <summary>Starts a system; <paramref name="pos"/> and <paramref name="dir"/> in engine coordinates, <paramref name="lifeSec"/> = emitter lifetime (0 = until done / endless).</summary>
     public int Create(string name, Vector3 pos, Vector3 dir, float lifeSec, Node3D? attach = null, Vector3 local = default, bool owned = false)
     {
+        if (BattleFx.Enabled && name.Trim().Equals("cancloud", StringComparison.OrdinalIgnoreCase)) return 0;      // the gun smoke is BattleFx's
+        // Ship_Serious_Boom / a fort's powder store (the only users of "blast_inv"): BattleFx's explosion instead of the dark puff
+        if (BattleFx.Enabled && BattleFx.Instance is { } bfx && name.Trim().Equals("blast_inv", StringComparison.OrdinalIgnoreCase)) { bfx.Explosion(pos); return 0; }
         if (!defs.TryGetValue(name.Trim(), out var def)) { GD.Print("[particles] unknown system '" + name + "'"); return 0; }
         var gd = new Vector3(dir.X, dir.Y, -dir.Z);
         var s = new Sys

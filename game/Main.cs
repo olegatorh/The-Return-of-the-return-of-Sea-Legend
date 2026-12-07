@@ -221,6 +221,7 @@ public partial class Main : Node
         if (gs?.Get("NormalMaps") is { } nmv && nmv.Trim() == "0") GameAssets.NormalMaps = false;          // settings.ini [game] NormalMaps = 0: no relief maps on the location textures
         if (gs?.Get("HdTextures") is { } hdt && hdt.Trim() == "0") GameAssets.HdTextures = false;          // settings.ini [game] HdTextures = 0: the original low-res textures
         if (gs?.Get("AutoGrass") is { } agv && agv.Trim() == "0") AutoGrass.Enabled = false;          // settings.ini [game] AutoGrass = 0: only the level's own grass maps
+        if (gs?.Get("BattleFx") is { } bfv && bfv.Trim() == "0") BattleFx.Enabled = false;          // settings.ini [game] BattleFx = 0: the original gun smoke and hits
         if (gs?.Get("Parallax") is { } pxv && pxv.Trim() == "0") GameAssets.Parallax = false;          // settings.ini [game] Parallax = 0: relief only shaded, no depth
         if (gs?.Get("WaterShader") is { } wsh) SeaSurface.Boujie = !wsh.Trim().Equals("classic", StringComparison.OrdinalIgnoreCase);
         if (System.Environment.GetEnvironmentVariable("SEADOGS_WATER") is { } wenv) SeaSurface.Boujie = !wenv.Equals("classic", StringComparison.OrdinalIgnoreCase);

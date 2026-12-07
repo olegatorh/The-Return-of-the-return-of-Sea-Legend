@@ -15,7 +15,7 @@ namespace SeaDogs;
 /// </summary>
 public partial class SeaView
 {
-    sealed class FireRt { public ShipRt Ship = null!; public int Place, Smoke, Fire, Sound; public float End; }
+    sealed class FireRt { public ShipRt Ship = null!; public int Place, Smoke, Fire, Sound, FxId; public float End; }
 
     readonly List<FireRt> fires = new();
 
@@ -60,12 +60,10 @@ public partial class SeaView
         var l = s.FirePlaces[place];
         var local = new Vector3(l.X, l.Y, -l.Z);
         var at = BallStart(s, l);
-        var f2 = new FireRt
-        {
-            Ship = s, Place = place, Sound = sound, End = clock + seconds,
-            Smoke = ps.Create(smoke, at, Vector3.Up, 0f, s.Node, local, true),
-            Fire = ps.Create(fire, at, Vector3.Up, 0f, s.Node, local, true),
-        };
+        // BattleFx draws the fire (flames, embers, a black smoke column); otherwise the two systems of ship_fire.ini
+        var f2 = BattleFx.Enabled
+            ? new FireRt { Ship = s, Place = place, Sound = sound, End = clock + seconds, FxId = Fx.AddFire(s.Node, local) }
+            : new FireRt { Ship = s, Place = place, Sound = sound, End = clock + seconds, Smoke = ps.Create(smoke, at, Vector3.Up, 0f, s.Node, local, true), Fire = ps.Create(fire, at, Vector3.Up, 0f, s.Node, local, true) };
         fires.Add(f2);
         GD.Print($"[sea] fire on {s.Chr.Get("id")?.Value} at place {place} for {seconds:0} s ({smoke}, {fire})");
     }
@@ -81,6 +79,7 @@ public partial class SeaView
             if (!gone && clock < f.End) continue;
             ParticleService.Instance?.Delete(f.Smoke, !gone);
             ParticleService.Instance?.Delete(f.Fire, !gone);
+            fx?.StopFire(f.FxId, !gone);
             StopFireSound(f.Sound);
             fires.RemoveAt(i);
         }
@@ -88,7 +87,7 @@ public partial class SeaView
 
     void ClearFires()
     {
-        foreach (var f in fires) { ParticleService.Instance?.Delete(f.Smoke, false); ParticleService.Instance?.Delete(f.Fire, false); StopFireSound(f.Sound); }
+        foreach (var f in fires) { ParticleService.Instance?.Delete(f.Smoke, false); ParticleService.Instance?.Delete(f.Fire, false); fx?.StopFire(f.FxId, false); StopFireSound(f.Sound); }
         fires.Clear();
     }
 
@@ -114,7 +113,7 @@ public partial class SeaView
         {
             int k = (i * o.FirePlaces.Count) / Math.Max(1, n);
             it.FireEvent("ShpActFirePlace", new List<V> { V.A(o.Chr), V.A(o.Chr), V.Int(k), V.Str("ship_onfire"), V.Float(40f) });
-            it.FireEvent("ShpFDamage", new List<V> { V.Int(o.Index), V.Int(0), V.Int(k), V.Float(40f) });
+            if (System.Environment.GetEnvironmentVariable("SEADOGS_FIRENODMG") != "1") it.FireEvent("ShpFDamage", new List<V> { V.Int(o.Index), V.Int(0), V.Int(k), V.Float(40f) });      // SEADOGS_FIRENODMG=1: only the look (the ship does not burn down)
         }
     }
 }

@@ -80,6 +80,7 @@ void fragment() {
 }";
 
     static bool globalsAdded;
+    public static void EnsureGlobals() => AddGlobals();
     static void AddGlobals()
     {
         if (globalsAdded) return;

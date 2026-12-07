@@ -34,7 +34,12 @@ public partial class SeaView
     {
         foreach (var b in balls) b.Node.QueueFree();
         balls.Clear(); queued.Clear(); queuedGun.Clear();
+        fx?.Clear();
     }
+
+    BattleFx? fx;
+    /// <summary>Port battle effects (muzzle flash, powder smoke, splinters, spray): BattleFx.cs.</summary>
+    BattleFx Fx { get { if (fx == null) { fx = new BattleFx(it); AddChild(fx); } return fx; } }
 
     /// <summary>Player: fire the broadside that faces the camera direction (left mouse button).</summary>
     public void FirePlayer()
@@ -251,6 +256,7 @@ public partial class SeaView
         float v0 = Math.Max(10f, F(sh, "Cannons.SpeedV0", 50f));
         var p = BallStart(s, local);
         (v0, dir, elev) = CannonFire(s.Chr, p, v0, dir, elev);
+        Fx.Shot(p, dir, elev);
         ModCannonShot(s, p, dir, elev);
         var v = new Vector3(MathF.Sin(dir) * MathF.Cos(elev), MathF.Sin(elev), MathF.Cos(dir) * MathF.Cos(elev)) * v0;
         // the ball sprite of AIBalls is AIBalls.Balls.<type>.Size (0.2 m, bombs 0.3) x SizeMultiply; drawn as a dark sphere of that radius
@@ -417,6 +423,7 @@ public partial class SeaView
                 GD.Print($"[sea] hit on {o.Chr.Get("id")?.Value} (HP {F(o.Chr.Find("Ship", false), "HP"):0})");
                 var (fpi, fpd) = NearestFirePlace(o, b.P);                                    // the script sets the ship on fire when the place is near (< 4 m)
                 it.FireEvent("Shp_HullHit", new List<V> { V.A(o.Chr), V.Int(b.Owner), V.Int(o.Index), V.Float(b.P.X), V.Float(b.P.Y), V.Float(b.P.Z), V.Int(fpi), V.Float(fpd) });
+                Fx.HullHit(b.P, b.V);
                 done = true; break;
             }
             // AIFort::Cannon_Trace: a ball that flies through the model of a fort hits it (BALL_FORT_HIT) and leaves a mark (blots)
@@ -431,6 +438,7 @@ public partial class SeaView
             if (!done && island != null && b.P.Y < LandHeight(b.P.X, b.P.Z) && b.P.Y > -5f)
             {
                 SetBallType(b);
+                Fx.Dust(b.P);
                 if (NearFort(b.P.X, b.P.Z)) it.FireEvent("Ball_FortHit", new List<V> { V.Int(b.Owner), V.Float(b.P.X), V.Float(b.P.Y), V.Float(b.P.Z) });
                 else it.FireEvent("Ball_IslandHit", new List<V> { V.Int(b.Owner), V.Float(b.P.X), V.Float(b.P.Y), V.Float(b.P.Z) });
                 done = true;
@@ -440,6 +448,7 @@ public partial class SeaView
                 SetBallType(b);
                 GD.Print($"[sea] ball splash at ({b.P.X:0},{b.P.Z:0}) after {b.Life:0.0} s");
                 it.FireEvent("Ball_WaterHit", new List<V> { V.Int(b.Owner), V.Float(b.P.X), V.Float(0f), V.Float(b.P.Z) });
+                Fx.Splash(b.P);
                 done = true;
             }
             if (done || b.Life > 20f) { b.Node.QueueFree(); balls.RemoveAt(i); }
