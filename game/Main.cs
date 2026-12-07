@@ -779,6 +779,15 @@ public partial class Main : Node
             sb.AppendLine($"time: {DateTime.Now}, frames: {frames}, fps: {Engine.GetFramesPerSecond():0}");
             sb.AppendLine($"mode: sea={sea.Active} map={worldMap.Active} locations={locations.Count} dialog={dialogView != null} interfaceOpen={UiOpen}");
             sb.AppendLine($"player: location={pc?.Ent.Root.Get("location")?.Value} pos={pc?.PositionText()} fightMode={pc?.FightMode} hp={pc?.Ent.Root.Find("chr_ai.hp", false)?.Value}");
+            if (pc != null && locations.Count > 0)
+            {
+                // this view as a scene of tools/light_gallery.ps1 (and any test run): the hour, the location, the hero's spot and heading, the camera distance
+                var ci = System.Globalization.CultureInfo.InvariantCulture;
+                float tm = host.It.Globals.GetValueOrDefault("Environment").Val.Attr?.Get("time")?.Value is { } ts && float.TryParse(ts, System.Globalization.NumberStyles.Float, ci, out var tv) ? tv : 12f;
+                int hh = (int)tm, mm = (int)((tm - hh) * 60f);
+                sb.AppendLine(string.Format(ci, "gallery: --ctl=Quick_Load@200;--call=SetCurrentTime({0},{1})@250;--call=DoReloadCharacterToLocation({2},reload,reload1)@400;--at={3:0.00},{4:0.00},{5:0.00},{6:0.00}@700;--camdist={7:0.0};--shot-frame=1300",
+                    hh, mm, pc.Ent.Root.Get("location")?.Value, pc.X, pc.Y, pc.Z, pc.Heading, camDist));
+            }
             sb.AppendLine($"action hint: {G("g_ActiveActionName")}, InterfaceStates.Launched={host.It.Globals.GetValueOrDefault("InterfaceStates").Val.Attr?.Get("Launched")?.Value}");
             try
             {

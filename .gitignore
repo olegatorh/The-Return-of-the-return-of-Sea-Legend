@@ -32,3 +32,6 @@ gamedata/
 saves_test/
 
 videos/
+
+# lighting gallery pictures (tools/light_gallery.ps1)
+light_gallery/

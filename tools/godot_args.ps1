@@ -10,6 +10,6 @@ $godot = "$root\godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_wi
 $log = "$root\game\$LogName.log"
 Remove-Item $log, "$log.err" -ErrorAction SilentlyContinue
 $pos = if ($Visible) { @('--position', '320,180') } else { @('--position', '9000,9000') }
-$p = Start-Process $godot -ArgumentList (@('--path', "`"$root\game`"") + $pos + @('--resolution', $Resolution) + @($Engine -split ' ' | Where-Object { $_ }) + @('--') + $ArgList + @("--shot=$ShotName")) -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru -NoNewWindow
+$p = Start-Process $godot -ArgumentList (@('--path', "`"$root\game`"") + $pos + @('--resolution', $Resolution) + @($Engine -split ' ' | Where-Object { $_ }) + @('--') + $ArgList + @($(if ($ShotName -match ' ') { "`"--shot=$ShotName`"" } else { "--shot=$ShotName" }))) -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru -NoNewWindow
 if (-not $p.WaitForExit($Timeout * 1000)) { $p.Kill(); Write-Host 'TIMEOUT' }
 Get-Content $log, "$log.err" -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_ -match $Grep } | Select-Object -First $Max
