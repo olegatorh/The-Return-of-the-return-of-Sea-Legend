@@ -31,7 +31,10 @@ public static class BoardingLights
     sealed class State { public bool Built, Logged; public readonly List<Lamp> Lamps = new(); }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LocationView, State> states = new();
     static Shader? haloShader;
-    static readonly LocationLights.LightType LampType = new() { Name = "sea_lights_lantern", Color = new Color(1.25f, 0.78f, 0.4f), Att0 = 0.5f, Att1 = 0.35f, Att2 = 0.12f, Range = 7f };
+    // the light of the lantern on the characters (CharShading): the deck pool leaves the characters out, so this term alone matches their brightness to the
+    // pool-lit deck round them (x CharK; the shader's soft knee keeps a close lantern from blowing them out). Linear colour: the pool's hue (1, 0.52, 0.14)
+    static readonly float CharK = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_LANTERNCHARK"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ck) ? ck : 2.8f;
+    static readonly LocationLights.LightType LampType = new() { Name = "sea_lights_lantern", Color = new Color(1f * CharK, 0.52f * CharK, 0.14f * CharK), Att0 = 0.5f, Att1 = 0.35f, Att2 = 0.12f, Range = 7f };
 
 
     const string HaloCode = @"
@@ -70,7 +73,7 @@ void fragment() {
             bool on = lvl > 0.01f;
             q.Model.SetLevel(on ? k : 0f, world, SeaNightDim.Boost);
             q.Halo.Visible = on; q.Pool.Visible = on;
-            q.Light.Gain = on ? k * gain : 0f;
+            q.Light.Gain = on ? k * gain * SeaNightDim.Boost : 0f;          // the characters are dimmed with the world: their lantern light keeps its strength like the pool's
             q.Light.Pos = q.Pool.GlobalPosition;
             if (!on) continue;
             lit++;

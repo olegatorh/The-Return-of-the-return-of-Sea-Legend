@@ -273,10 +273,15 @@ public static class CharShading
     public const int MaxLights = 4;
     public static float Gain = 1.35f;       // the original's characters are brighter than a plain ambient + sun sum (modulate)
 
+    /// <summary>Stencil value the character materials write: the sea_lights lantern pools skip these pixels (IndoorLights.SetShadows). SEADOGS_POOLCHARS=1: old look.</summary>
+    public const int Stencil = 64;
+    public static readonly bool PoolsOnChars = System.Environment.GetEnvironmentVariable("SEADOGS_POOLCHARS") == "1";
+
     static Shader? shader;
     static readonly string CodeUnshaded = @"
 shader_type spatial;
 render_mode unshaded, cull_disabled;
+stencil_mode write, compare_always, " + Stencil + @";
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool has_tex = true;
 uniform float scissor = -1.0;
@@ -299,22 +304,32 @@ void fragment() {
     if (scissor >= 0.0 && t.a < scissor) discard;
     vec3 n = normalize(wn);
     vec3 lit = ambient + sun_color * max(dot(n, sun_dir), 0.0);
+    vec3 pl = vec3(0.0);
     for (int i = 0; i < 4; i++) {
         if (i >= nl) break;
         vec3 d = lpos[i].xyz - wpos;
         float dist = max(length(d), 0.05);
         if (dist < lpos[i].w) {
             float att = 1.0 / max(latt[i].x + dist * latt[i].y + dist * dist * latt[i].z, 0.05);
-            lit += lcol[i].rgb * att * (0.35 + 0.65 * max(dot(n, d / dist), 0.0));
+            // wrapped, smooth N.L (no hard terminator on the low-poly models) and a fade to the range instead of a cut
+            float wrap = smoothstep(-0.6, 1.0, dot(n, d / dist));
+            float edge = 1.0 - smoothstep(0.7 * lpos[i].w, lpos[i].w, dist);
+            pl += lcol[i].rgb * att * edge * (0.35 + 0.65 * wrap);
         }
     }
-    ALBEDO = t.rgb * tint * min(lit, vec3(1.8));
+    // soft knee on the strongest channel, the hue kept: a lantern next to a character does not blow the facing triangles out (nor bleach the warm light grey)
+    float pm = max(pl.r, max(pl.g, pl.b));
+    vec3 plk = pm > 0.0001 ? pl * (1.5 * (1.0 - exp(-pm / 1.5)) / pm) : vec3(0.0);
+    ALBEDO = t.rgb * tint * min(lit + plk, vec3(1.8));
 }";
 
     // Forward+ with real sun shadows: the shader keeps its own lighting (ambient + weather sun + point lights) as the albedo and is shaded only to receive the sun's shadow:
     // the world's ambient light (energy 1 - 0.64 k, SunShadows) and the directional light give base * (amb + k N.L shadow) exactly like the shaded world materials
     static readonly string Code = !SunShadows.Enabled ? CodeUnshaded : CodeUnshaded
-        .Replace("render_mode unshaded, cull_disabled;", "render_mode cull_disabled, diffuse_lambert, specular_disabled;");
+        .Replace("render_mode unshaded, cull_disabled;", "render_mode cull_disabled, diffuse_lambert, specular_disabled;")
+        // shaded, the albedo is multiplied by the world's ambient light (dark at night on a boarding deck): the point lights go to the emission, so a lantern
+        // lights a character as strongly as it lights the deck round it
+        .Replace("ALBEDO = t.rgb * tint * min(lit + plk, vec3(1.8));", "vec3 lb = min(lit, vec3(1.8)); ALBEDO = t.rgb * tint * lb; EMISSION = t.rgb * tint * plk;");
 
     public static ShaderMaterial Make(StandardMaterial3D src)
     {
@@ -355,7 +370,7 @@ void fragment() {
             }
             int n = LocationLights.Lights.Count == 0 ? 0 : LocationLights.Pick(at + new Vector3(0, 1f, 0), pick, tmp);
             if (log && Engine.GetProcessFrames() % 300 == 0)
-                GD.Print($"[lights] rig at {at} picks {n}: " + string.Join(", ", System.Linq.Enumerable.Range(0, n).Select(i => $"{pick[i].Type.Name} d={pick[i].Pos.DistanceTo(at):0.0} k={pick[i].K:0.00}")));
+                GD.Print($"[lights] rig at {at} amb {LocationLights.Ambient} grade {NightGrade.Linear:0.00} dim {SeaNightDim.Boost:0.00} picks {n}: " + string.Join(", ", System.Linq.Enumerable.Range(0, n).Select(i => $"{pick[i].Type.Name} d={pick[i].Pos.DistanceTo(at):0.0} k={pick[i].K:0.00} g={pick[i].Gain:0.00} c={pick[i].Type.Color}")));
             if (n == 0 && lastN == 0) return;
             for (int i = 0; i < n; i++)
             {

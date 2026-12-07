@@ -216,9 +216,68 @@ public partial class CharacterRig : Node3D
         AddChild(skel);
     }
 
+    /// <summary>
+    /// Smooth shading normals for the low-poly character models (port addition, the .gm files are unchanged): every vertex gets the area-weighted
+    /// normal of all the triangles that meet at its position, over every object of the model (coat, shirt, hands: no seams between materials).
+    /// The original normals are split per face/material, so a near lantern broke the coat into dark and bright triangles. Faces whose original
+    /// normals point away from the vertex's own (dot below -0.3: the two sides of a thin sheet, a brim's top and underside) are kept apart.
+    /// Off with SEADOGS_CHARSMOOTH=0.
+    /// </summary>
+    static readonly bool smoothOff = System.Environment.GetEnvironmentVariable("SEADOGS_CHARSMOOTH") == "0";
+    static readonly float Weld = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_CHARWELD"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var w) && w > 0 ? 1f / w : 1f / 0.002f;   // weld cell, m
+    static void SmoothNormals(List<Vector3[]> verts, List<Vector3[]> norms, List<int[]> idx, string name)
+    {
+        // area-weighted face normals accumulated per vertex, oriented like the vertex normals of the file
+        var acc = new List<Vector3[]>();
+        for (int o = 0; o < verts.Count; o++)
+        {
+            var v = verts[o]; var nr = norms[o]; var ix = idx[o]; var a = new Vector3[v.Length];
+            for (int t = 0; t + 2 < ix.Length; t += 3)
+            {
+                int i0 = ix[t], i1 = ix[t + 1], i2 = ix[t + 2];
+                var fn = (v[i1] - v[i0]).Cross(v[i2] - v[i0]);           // length = 2 x area
+                if (fn.Dot(nr[i0] + nr[i1] + nr[i2]) < 0f) fn = -fn;
+                a[i0] += fn; a[i1] += fn; a[i2] += fn;
+            }
+            acc.Add(a);
+        }
+        var groups = new Dictionary<(int, int, int), List<(int o, int i)>>();
+        for (int o = 0; o < verts.Count; o++)
+            for (int i = 0; i < verts[o].Length; i++)
+            {
+                var p = verts[o][i];
+                var key = ((int)MathF.Round(p.X * Weld), (int)MathF.Round(p.Y * Weld), (int)MathF.Round(p.Z * Weld));
+                if (!groups.TryGetValue(key, out var l)) groups[key] = l = new List<(int, int)>(4);
+                l.Add((o, i));
+            }
+        int changed = 0, total = 0; double angSum = 0;
+        var outN = new List<Vector3[]>();
+        foreach (var n in norms) outN.Add((Vector3[])n.Clone());
+        foreach (var l in groups.Values)
+            foreach (var (o, i) in l)
+            {
+                var own = norms[o][i].Normalized();
+                var s = Vector3.Zero;
+                foreach (var (o2, i2) in l)
+                    if (norms[o2][i2].Normalized().Dot(own) > -0.3f) s += acc[o2][i2];
+                total++;
+                if (s.LengthSquared() < 1e-12f) continue;
+                var sn = s.Normalized();
+                if (sn.Dot(own) < 0f && own.LengthSquared() > 0.5f) continue;      // never flip a normal
+                outN[o][i] = sn;
+                float ang = MathF.Acos(Math.Clamp(sn.Dot(own), -1f, 1f));
+                angSum += ang; if (ang > 0.05f) changed++;
+            }
+        for (int o = 0; o < norms.Count; o++) norms[o] = outN[o];
+        if (System.Environment.GetEnvironmentVariable("SEADOGS_RIGLOG") != null)
+            GD.Print($"[rig] smooth normals {name}: {total} verts, {groups.Count} positions, {changed} changed > 3 deg, mean {angSum / Math.Max(total, 1) * 57.3:0.0} deg");
+    }
+
     void AddMesh(GmFile g, string name)
     {
         var matCache = new Dictionary<int, ShaderMaterial>();
+        var parts = new List<(int oi, GmFile.MeshData m)>();
+        var allV = new List<Vector3[]>(); var allN = new List<Vector3[]>(); var allI = new List<int[]>();
         for (int oi = 0; oi < g.Objects.Count; oi++)
         {
             var m = g.ExtractObject(g.Objects[oi]);
@@ -226,13 +285,25 @@ public partial class CharacterRig : Node3D
             int n = m.Pos.Length / 3;
             var verts = new Vector3[n];
             var norms = new Vector3[n];
+            for (int i = 0; i < n; i++)
+            {
+                verts[i] = new Vector3(m.Pos[i * 3], m.Pos[i * 3 + 1], -m.Pos[i * 3 + 2]);
+                norms[i] = new Vector3(m.Normal[i * 3], m.Normal[i * 3 + 1], -m.Normal[i * 3 + 2]);
+            }
+            parts.Add((oi, m)); allV.Add(verts); allN.Add(norms); allI.Add(m.Index);
+        }
+        if (!smoothOff) SmoothNormals(allV, allN, allI, name);
+        for (int pi = 0; pi < parts.Count; pi++)
+        {
+            var (oi, m) = parts[pi];
+            int n = m.Pos.Length / 3;
+            var verts = allV[pi];
+            var norms = allN[pi];
             var uvs = new Vector2[n];
             var bones = new int[n * 4];
             var weights = new float[n * 4];
             for (int i = 0; i < n; i++)
             {
-                verts[i] = new Vector3(m.Pos[i * 3], m.Pos[i * 3 + 1], -m.Pos[i * 3 + 2]);
-                norms[i] = new Vector3(m.Normal[i * 3], m.Normal[i * 3 + 1], -m.Normal[i * 3 + 2]);
                 uvs[i] = new Vector2(m.Uv[i * 2], m.Uv[i * 2 + 1]);
                 bones[i * 4] = Math.Min(m.Bones[i * 2], an.NJoints - 1);
                 bones[i * 4 + 1] = Math.Min(m.Bones[i * 2 + 1], an.NJoints - 1);

@@ -122,7 +122,7 @@ void fragment() {
     ALBEDO = add * mix(1.0, fit, cap_k);
 }";
 
-    static Shader? shader;
+    static Shader? shader, shaderNoChars;
     /// <summary>The night colour of the world materials as a linear multiplier, inverted for the pool shader (outdoors only: <paramref name="on"/>).</summary>
     public static void SetTint(ShaderMaterial m, bool on)
     {
@@ -140,8 +140,22 @@ void fragment() {
 
     /// <summary>A light volume for other night effects (window spill): the node (visible = false at first) and its material (parameters gain, lpos).</summary>
     /// <summary>Crisp screen-space shadows for a pool (the lanterns of sea_lights): many samples, a hard edge, only near occluders (characters, guns, barrels), the lamp's own cage skipped.</summary>
+    /// These pools also leave the characters out (stencil <see cref="CharShading.Stencil"/>): a character is lit by the same lantern in its own material
+    /// (smooth normals); the pool's normals come from the depth buffer, one per triangle, and its hard shadows broke the low-poly models into dark and bright facets.
     public static void SetShadows(ShaderMaterial m, int steps, float k, float thick, float skip)
     {
+        shaderNoChars ??= new Shader { Code = Code.Replace("fog_disabled;", $"fog_disabled;\nstencil_mode read, compare_not_equal, {CharShading.Stencil};") };
+        if (!CharShading.PoolsOnChars && m.Shader != shaderNoChars)
+        {
+            var keep = new List<(StringName, Variant)>();
+            foreach (var u in m.Shader.GetShaderUniformList())
+            {
+                var nm = (string)u.AsGodotDictionary()["name"];
+                keep.Add((nm, m.GetShaderParameter(nm)));
+            }
+            m.Shader = shaderNoChars;
+            foreach (var (nm, v) in keep) if (v.VariantType != Variant.Type.Nil) m.SetShaderParameter(nm, v);
+        }
         m.SetShaderParameter("sh_steps", steps); m.SetShaderParameter("sh_k", k); m.SetShaderParameter("sh_thick", thick); m.SetShaderParameter("sh_skip", skip); m.SetShaderParameter("sh_hard", true);
     }
 
