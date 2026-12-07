@@ -144,19 +144,23 @@ void fragment() {
     /// (smooth normals); the pool's normals come from the depth buffer, one per triangle, and its hard shadows broke the low-poly models into dark and bright facets.
     public static void SetShadows(ShaderMaterial m, int steps, float k, float thick, float skip)
     {
-        shaderNoChars ??= new Shader { Code = Code.Replace("fog_disabled;", $"fog_disabled;\nstencil_mode read, compare_not_equal, {CharShading.Stencil};") };
-        if (!CharShading.PoolsOnChars && m.Shader != shaderNoChars)
-        {
-            var keep = new List<(StringName, Variant)>();
-            foreach (var u in m.Shader.GetShaderUniformList())
-            {
-                var nm = (string)u.AsGodotDictionary()["name"];
-                keep.Add((nm, m.GetShaderParameter(nm)));
-            }
-            m.Shader = shaderNoChars;
-            foreach (var (nm, v) in keep) if (v.VariantType != Variant.Type.Nil) m.SetShaderParameter(nm, v);
-        }
+        LeaveCharacters(m);
         m.SetShaderParameter("sh_steps", steps); m.SetShaderParameter("sh_k", k); m.SetShaderParameter("sh_thick", thick); m.SetShaderParameter("sh_skip", skip); m.SetShaderParameter("sh_hard", true);
+    }
+
+    /// <summary>The pool skips the pixels of the characters (stencil <see cref="CharShading.Stencil"/>); the uniforms set so far are kept. SEADOGS_POOLCHARS=1: no-op.</summary>
+    public static void LeaveCharacters(ShaderMaterial m)
+    {
+        shaderNoChars ??= new Shader { Code = Code.Replace("fog_disabled;", $"fog_disabled;\nstencil_mode read, compare_not_equal, {CharShading.Stencil};") };
+        if (CharShading.PoolsOnChars || m.Shader == shaderNoChars) return;
+        var keep = new List<(StringName, Variant)>();
+        foreach (var u in m.Shader.GetShaderUniformList())
+        {
+            var nm = (string)u.AsGodotDictionary()["name"];
+            keep.Add((nm, m.GetShaderParameter(nm)));
+        }
+        m.Shader = shaderNoChars;
+        foreach (var (nm, v) in keep) if (v.VariantType != Variant.Type.Nil) m.SetShaderParameter(nm, v);
     }
 
     public static (MeshInstance3D node, ShaderMaterial mat) MakePool(Node parent, string name, Color col, Vector3 att, float radius, float floorK)
@@ -209,6 +213,7 @@ void fragment() {
             if (l.Type.Name.Equals("candle", StringComparison.OrdinalIgnoreCase)) r = Math.Min(r, 5f);
             var p = NewPool(loc, "IndoorLight_" + l.Type.Name, c, outdoor && !NightGrade.Old ? new Vector3(0.3f, 2.2f, 0.35f) : new Vector3(l.Type.Att0, l.Type.Att1, l.Type.Att2), r, outdoor ? (NightGrade.Old ? 0.13f : 0.02f) : 0.05f, outdoor ? (NightGrade.Old ? 3f : 5f) : 4.5f, outdoor && !NightGrade.Old ? 1f : 0f);
             p.Light = l; p.Node.Position = l.Pos;
+            if (BoardingLights.UsesOwnLamps(loc)) LeaveCharacters(p.Mat);          // sea_lights on a deck with its own lamps: the characters are lit smoothly in their material
             st.Pools[l] = p;
             PoolAudit.Register(loc, outdoor ? "street" : "indoor", l.Origin + " [" + l.Type.Name + "]", l.Pos, r);
         }

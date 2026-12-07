@@ -52,14 +52,31 @@ void fragment() {
     ALBEDO = col * pow(max(1.0 - r, 0.0), 3.0) * 0.5 * level;
 }";
 
+    static bool IsDeck(LocationView loc)
+    {
+        var root = loc.Ent.Root;
+        return root.Find("type", false)?.Value?.Equals("deck", StringComparison.OrdinalIgnoreCase) == true || root.Find("boarding", false)?.Value == "true";
+    }
+
+    /// <summary>The location's own lights (the script's lamps / candles of the decks below, the captain's cabin): the mod adds no lantern of its own there.</summary>
+    static int OwnLamps(LocationView loc) => LocationLights.Lights.Count(l => ReferenceEquals(l.Owner, loc) && l.Type != LampType);
+
+    /// <summary>sea_lights is on and this deck lights itself with its own lamps (their pools then leave the characters out, IndoorLights).</summary>
+    public static bool UsesOwnLamps(LocationView loc) => Enabled && ModelFactory.ForwardPlus && !loc.Indoor && IsDeck(loc) && OwnLamps(loc) > 0;
+
     public static void Tick(LocationView loc, Interp it, float dt)
     {
         if (!Enabled || !ModelFactory.ForwardPlus || loc.Patch == null) return;
         var root = loc.Ent.Root;
-        bool deck = root.Find("type", false)?.Value?.Equals("deck", StringComparison.OrdinalIgnoreCase) == true || root.Find("boarding", false)?.Value == "true";
-        if (!deck || loc.Indoor) { SeaNightDim.ReleaseIfIdle(); return; }                          // below deck the original has its own lamps and a baked light
+        if (!IsDeck(loc) || loc.Indoor) { SeaNightDim.ReleaseIfIdle(); return; }                          // below deck the original has its own lamps and a baked light
         var st = states.GetOrCreateValue(loc);
-        if (!st.Built) { st.Built = true; Build(loc, st); }
+        if (!st.Built)
+        {
+            st.Built = true;
+            int own = OwnLamps(loc);
+            if (own > 0) GD.Print($"[boardinglights] {root.Get("id")?.Value}: {own} own lamps of the location, no lanterns added");      // the existing lamps light the deck
+            else Build(loc, st);
+        }
         if (st.Lamps.Count == 0) return;
         float lvl = LocationLamps.Eased;                          // the lanterns follow the evening
         SeaNightDim.Apply(loc, lvl, 0.8f);                         // a dark deck: the light lies in pools round the lanterns
