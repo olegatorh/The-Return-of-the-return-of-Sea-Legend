@@ -53,6 +53,8 @@ uniform float bump_h = 0.04;     // metres between the darkest and the brightest
 uniform float cavity = 0.8;      // the dark grooves of a texture (between planks, mortar) get less light, its bright ridges more: depth of the relief (0: none)
 uniform float ndl_min = 0.2;      // light on a face turned side-on / away (0.3 until 2026-12-07: flatter)
 uniform float cap_k = 0.85;       // 1: the light never pushes a pixel past white (the hue of the flame stays: warm, not white), 0: no cap
+uniform int nchars = 0;           // characters near the camera (feet xyz, height): the shadow rays pass through them (their own lamp shadow is CharShadow's)
+uniform vec4 chars[8];
 uniform float occl_k = 0.0;      // 1: outdoor pools check facing and line of sight (no light through a wall / gate)        // 1: a soft cap of the pool strength (no blown-out white next to a lamp)
 // the height of a pixel: its brightness against the mean of its neighbourhood, so that on every surface the brightest pixel is the highest point (normalised per area)
 float relief(vec2 uv, vec2 px) {
@@ -100,6 +102,7 @@ void fragment() {
     if (occl_k > 0.5 && lit > 0.0005) {
         vec3 st = wp + n * 0.12;
         float vis = 1.0;
+        float hits = 0.0;
         float f_end = sh_skip > 0.0 ? max(0.0, 1.0 - sh_skip / max(dist, 0.001)) * float(sh_steps + 2) / float(sh_steps + 1) : 1.0;
         for (int i = 1; i <= 32; i++) {
             if (i > sh_steps) break;
@@ -113,9 +116,23 @@ void fragment() {
             vec4 sv = INV_PROJECTION_MATRIX * vec4(uv * 2.0 - 1.0, sd, 1.0);
             float scene_z = -sv.z / sv.w;
             float dz = -v4.z - scene_z;
+            if (dz > 0.25 && nchars > 0) {
+                // the occluder is a character (its hair and thin edges made a dotted shadow grid on the deck): not counted
+                vec3 sw = (INV_VIEW_MATRIX * vec4(sv.xyz / sv.w, 1.0)).xyz;
+                bool onChar = false;
+                for (int c = 0; c < 8; c++) {
+                    if (c >= nchars) break;
+                    vec3 f = chars[c].xyz;
+                    if (length(sw.xz - f.xz) < 0.55 && sw.y > f.y - 0.1 && sw.y < f.y + chars[c].w) { onChar = true; break; }
+                }
+                if (onChar) continue;
+            }
             float w = smoothstep(0.25, 0.5, dz) * (1.0 - smoothstep(sh_thick * 0.75, sh_thick, dz));      // soft edges: no stair-steps of the depth buffer in the shadow
-            vis = sh_hard ? min(vis, mix(1.0, sh_k, w)) : vis * mix(1.0, sh_k, w);
+            if (sh_hard) hits += w; else vis *= mix(1.0, sh_k, w);
         }
+        // a hard shadow needs an occluder that covers more than one sample: a single hit (the lip of a plank, a seam, a thin edge seen in the depth
+        // buffer) only made isolated dark dots - a dotted grid on the deck round a lantern
+        if (sh_hard) vis = mix(1.0, sh_k, smoothstep(0.6, 1.8, hits));
         lit *= vis;
     }
     lit = mix(lit, lit / (1.0 + lit), soft);
@@ -214,9 +231,37 @@ void fragment() {
         foreach (var (nm, v) in keep) if (v.VariantType != Variant.Type.Nil) m.SetShaderParameter(nm, v);
     }
 
+    // the pools that trace shadows: they get the characters near the camera every frame (UpdateCharacters)
+    static readonly List<WeakReference<ShaderMaterial>> tracing = new();
+    static readonly Vector4[] charCaps = new Vector4[8];
+    static ulong charsFrame;
+    static readonly bool CharsOccl = System.Environment.GetEnvironmentVariable("SEADOGS_CHAROCCL") == "1";      // the old look: characters occlude the pools' rays
+
+    static void UpdateCharacters()
+    {
+        if (CharsOccl || Engine.GetProcessFrames() == charsFrame) return;
+        charsFrame = Engine.GetProcessFrames();
+        var cam = (Engine.GetMainLoop() as SceneTree)?.Root?.GetViewport()?.GetCamera3D();
+        if (cam == null) return;
+        var cp = cam.GlobalPosition;
+        int n = 0;
+        foreach (var c in CharacterView.All.Values.Where(c => c.Placed && c.IsInsideTree() && c.Visible).OrderBy(c => c.GlobalPosition.DistanceSquaredTo(cp)).Take(8))
+        {
+            var f = c.GlobalPosition;
+            charCaps[n++] = new Vector4(f.X, f.Y, f.Z, CharacterView.CharHeight + 0.15f);
+        }
+        for (int i = tracing.Count - 1; i >= 0; i--)
+        {
+            if (!tracing[i].TryGetTarget(out var m) || !GodotObject.IsInstanceValid(m)) { tracing.RemoveAt(i); continue; }
+            m.SetShaderParameter("nchars", n);
+            if (n > 0) m.SetShaderParameter("chars", charCaps);
+        }
+    }
+
     public static (MeshInstance3D node, ShaderMaterial mat) MakePool(Node parent, string name, Color col, Vector3 att, float radius, float floorK)
     {
         var p = NewPool(parent, name, col, att, radius, floorK, 5f, 1f);
+        tracing.Add(new WeakReference<ShaderMaterial>(p.Mat));
         return (p.Node, p.Mat);
     }
 
@@ -242,6 +287,7 @@ void fragment() {
 
     public static void Tick(LocationView loc, Interp it, float dt)
     {
+        UpdateCharacters();
         if (Off || !ModelFactory.ForwardPlus) return;
         var st = states.GetOrCreateValue(loc);
         float lvl = LocationLamps.Eased;                    // streets too: the town lamps / torches of the evening get a pool of light
