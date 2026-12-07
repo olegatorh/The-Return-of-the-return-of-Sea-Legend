@@ -45,7 +45,18 @@ uniform float sh_k = 0.35;        // light left behind one occluding sample
 uniform float sh_thick = 1000.0;  // an occluder counts only when it is at most this far in front of the ray (no false shadow from things far in front of it)
 uniform float sh_skip = 0.0;      // metres next to the lamp that are not sampled (the lantern's own cage and bracket)
 uniform bool sh_hard = false;     // true: one occluding sample is enough (a hard shadow)
+uniform float bump_k = 1.0;       // relief of the textures (the world has no height maps): the height is made from the brightness, dark = deep, bright = high
+uniform float bump_h = 0.012;     // metres between the darkest and the brightest pixel of a surface
+uniform float cap_k = 0.85;       // 1: the light never pushes a pixel past white (the hue of the flame stays: warm, not white), 0: no cap
 uniform float occl_k = 0.0;      // 1: outdoor pools check facing and line of sight (no light through a wall / gate)        // 1: a soft cap of the pool strength (no blown-out white next to a lamp)
+// the height of a pixel: its brightness against the mean of its neighbourhood, so that on every surface the brightest pixel is the highest point (normalised per area)
+float relief(vec2 uv, vec2 px) {
+    vec3 c = texture(screen_tex, uv).rgb;
+    float l = dot(c, vec3(0.299, 0.587, 0.114));
+    vec3 m = texture(screen_tex, uv + vec2(px.x, px.y) * 5.0).rgb + texture(screen_tex, uv - vec2(px.x, px.y) * 5.0).rgb + texture(screen_tex, uv + vec2(px.x, -px.y) * 5.0).rgb + texture(screen_tex, uv - vec2(px.x, -px.y) * 5.0).rgb;
+    float ml = dot(m * 0.25, vec3(0.299, 0.587, 0.114));
+    return clamp(l / (ml + 0.02), 0.0, 2.5) * 0.5;
+}
 void fragment() {
     float d = texture(depth_tex, SCREEN_UV).x;
     vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, d);
@@ -59,7 +70,19 @@ void fragment() {
     if (dot(n, -vp.xyz) < 0.0) n = -n;
     n = normalize((INV_VIEW_MATRIX * vec4(n, 0.0)).xyz);
     float ndl_raw = dot(n, L / max(dist, 0.001));
-    float ndl = max(ndl_raw, 0.0);
+    // bump from the brightness (surface gradient, Mikkelsen): the light picks out the grain, the planks and the stones instead of a flat plane
+    vec3 nb = n;
+    if (bump_k > 0.0) {
+        vec2 px = 1.0 / VIEWPORT_SIZE;
+        float h0 = relief(SCREEN_UV, px);
+        float dhx = clamp(relief(SCREEN_UV + vec2(px.x, 0.0), px) - h0, -0.3, 0.3) * bump_h * bump_k;
+        float dhy = clamp(relief(SCREEN_UV + vec2(0.0, px.y), px) - h0, -0.3, 0.3) * bump_h * bump_k;
+        vec3 dpx = dFdx(wp), dpy = dFdy(wp);
+        vec3 r1 = cross(dpy, n), r2 = cross(n, dpx);
+        float det = dot(dpx, r1);
+        if (abs(det) > 1e-10) nb = normalize(abs(det) * n - sign(det) * (dhx * r1 + dhy * r2));
+    }
+    float ndl = max(dot(nb, L / max(dist, 0.001)), 0.0);
     float a = 1.0 / (att.x + dist * att.y + dist * dist * att.z);
     float fade = 1.0 - smoothstep(radius * 0.55, radius, dist);
     // a surface that faces away from the lamp (the far face of a wall / gate with the lamp on its other side) gets nothing; a small ambient part only for faces that are
@@ -83,14 +106,20 @@ void fragment() {
             vec4 sv = INV_PROJECTION_MATRIX * vec4(uv * 2.0 - 1.0, sd, 1.0);
             float scene_z = -sv.z / sv.w;
             float dz = -v4.z - scene_z;
-            if (dz > 0.3 && dz < sh_thick) vis = sh_hard ? min(vis, sh_k) : vis * sh_k;
+            float w = smoothstep(0.25, 0.5, dz) * (1.0 - smoothstep(sh_thick * 0.75, sh_thick, dz));      // soft edges: no stair-steps of the depth buffer in the shadow
+            vis = sh_hard ? min(vis, mix(1.0, sh_k, w)) : vis * mix(1.0, sh_k, w);
         }
         lit *= vis;
     }
     lit = mix(lit, lit / (1.0 + lit), soft);
     vec3 base = min(texture(screen_tex, SCREEN_UV).rgb * inv_tint, vec3(1.6));
     // the lit surface keeps its own colour (x light) and gets a little of the flame's colour so that black corners are not left black
-    ALBEDO = (base * tex_k + vec3(floor_k)) * col * lit;
+    vec3 add = (base * tex_k + vec3(floor_k)) * col * lit;
+    // the flame's hue is kept: the light is scaled down before any channel of the pixel would pass white (a warm candle never turns a wall white)
+    vec3 under = texture(screen_tex, SCREEN_UV).rgb;
+    vec3 room = max(vec3(1.0) - under, vec3(0.0)) / max(add, vec3(1e-4));
+    float fit = min(1.0, min(room.r, min(room.g, room.b)));
+    ALBEDO = add * mix(1.0, fit, cap_k);
 }";
 
     static Shader? shader;

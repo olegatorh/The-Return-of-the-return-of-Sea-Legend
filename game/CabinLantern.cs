@@ -20,6 +20,7 @@ public sealed class CabinLantern
     public Vector3 FlameLocal;                         // the candle in the root's space
     StandardMaterial3D body = null!;
     ShaderMaterial glass = null!;
+    StandardMaterial3D iron = null!;
 
     static bool loaded;
     static ArrayMesh? bodyMesh, glassMesh;
@@ -28,12 +29,14 @@ public sealed class CabinLantern
     static Vector3 flameAt;
     static Shader? glassShader;
     public static float Height { get; private set; } = 0.67f;
+    public static float HalfWidth { get; private set; } = 0.1f;          // from the hook (the axis of the lantern) to its wall side
 
     /// <summary>The template could be read from the game (false: the mod falls back to its own lantern).</summary>
     public static bool Available { get { Load(); return bodyMesh != null; } }
 
-    /// <summary>A cabin lantern hung by its hook at <paramref name="hook"/> (parent space) on a wall in direction <paramref name="toWall"/> (horizontal).</summary>
-    public static CabinLantern? Build(Node3D parent, Vector3 hook, Vector3 toWall)
+    /// <summary>A cabin lantern hung by its hook at <paramref name="hook"/> (parent space) from an iron bracket that reaches <paramref name="arm"/> metres to a wall in
+    /// direction <paramref name="toWall"/> (horizontal): a plate on the wall, an arm, a short drop to the hook.</summary>
+    public static CabinLantern? Build(Node3D parent, Vector3 hook, Vector3 toWall, float arm)
     {
         Load();
         if (bodyMesh == null || bodyProto == null) return null;
@@ -48,14 +51,24 @@ public sealed class CabinLantern
         if (glassTex != null) c.glass.SetShaderParameter("tex", glassTex);
         if (glassMesh != null) c.Root.AddChild(new MeshInstance3D { Mesh = glassMesh, MaterialOverride = c.glass, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Name = "Glass" });
         c.FlameLocal = flameAt;
+        // the bracket (the cabin model has its own on the cabin walls; here it is made): local +x is the wall
+        var iron = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.16f, 0.13f, 0.1f) };
+        c.iron = iron;
+        void Box(Vector3 size, Vector3 at) => c.Root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = iron, Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        const float T = 0.022f, Rise = 0.06f;
+        Box(new Vector3(T, Rise + T, T), new Vector3(0f, Rise / 2f, 0f));                                   // the drop from the arm to the hook
+        Box(new Vector3(arm + T, T, T * 1.2f), new Vector3(arm / 2f, Rise, 0f));                            // the arm
+        Box(new Vector3(0.012f, 0.16f, 0.07f), new Vector3(arm, Rise - 0.03f, 0f));                         // the plate on the wall
+        Box(new Vector3(T * 0.8f, T * 0.8f, T * 0.8f) + new Vector3(arm * 0.6f, 0f, 0f), new Vector3(arm * 0.7f, Rise - 0.07f, 0f));    // the brace under the arm
         return c;
     }
 
     /// <summary>Flame level <paramref name="k"/> (0 out .. 1 burning), world brightness <paramref name="world"/> (the night tint of the scene).</summary>
     public void SetLevel(float k, float world, float boost)
     {
-        float r = world + 0.35f * k, g = world + 0.25f * k, b = world + 0.12f * k;
+        float r = world + 0.6f * k, g = world + 0.3f * k, b = Math.Max(0f, world - 0.3f * k);          // the panes of the body are lit yellow by the candle
         body.AlbedoColor = new Color(r, g, b);
+        iron.AlbedoColor = new Color(0.16f, 0.13f, 0.1f) * (world + 0.4f * k);
         glass.SetShaderParameter("level", k * boost);
         glass.SetShaderParameter("world", world);
     }
@@ -82,7 +95,8 @@ public sealed class CabinLantern
             // the hook: the top of the lantern on its wall side
             float top = bodyV.Max(v => v.Y), wallX = bodyV.Max(v => v.X);
             var centre = new Vector3((bodyV.Min(v => v.X) + wallX) / 2f, 0f, (bodyV.Min(v => v.Z) + bodyV.Max(v => v.Z)) / 2f);
-            var origin = new Vector3(wallX, top, centre.Z);
+            var origin = new Vector3(centre.X, top, centre.Z);                          // the top of the hook, on the axis of the lantern
+            HalfWidth = wallX - centre.X;
             Height = top - bodyV.Min(v => v.Y);
             ArrayMesh? Cut(MeshData m)
             {
@@ -133,7 +147,8 @@ uniform float level = 0.0;
 uniform float world = 1.0;
 void fragment() {
     vec3 t = texture(tex, UV).rgb;
-    vec3 warm = vec3(1.0, 0.78, 0.45);
-    ALBEDO = t * world * 0.5 + t * warm * level * 1.6;
+    // candle light through the glass: warm yellow; scaled so that no channel passes white (yellow, never white)
+    vec3 c = t * world * 0.5 + vec3(1.0, 0.55, 0.1) * (0.35 + 0.65 * dot(t, vec3(0.333))) * level * 1.3;
+    ALBEDO = c / max(1.0, max(c.r, max(c.g, c.b)));
 }";
 }

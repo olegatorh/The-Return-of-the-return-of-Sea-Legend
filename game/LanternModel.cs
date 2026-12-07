@@ -215,7 +215,8 @@ void fragment() {
     // lit glass: brightest in the middle of a pane, a little smoky at its edges
     vec2 e = abs(UV - 0.5) * 2.0;
     float g = 0.55 + 0.45 * (1.0 - max(e.x, e.y));
-    ALBEDO = col * g * 0.55 * level;
+    vec3 c = vec3(1.0, 0.55, 0.12) * g * 0.75 * level;                      // warm yellow candle light, never past white
+    ALBEDO = c / max(1.0, max(c.r, max(c.g, c.b)));
 }";
 
     const string FlameCode = @"

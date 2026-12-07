@@ -222,9 +222,9 @@ public partial class SeaView
             lamp.Model.Root.AddChild(lamp.Glow);
             if (pool)
             {
-                var (node, mat) = IndoorLights.MakePool(lamp.Model.Root, "ShipLightPool", new Color(1f, 0.62f, 0.28f), new Vector3(0.3f, 2.2f, 0.35f), poolRadius * radiusScale, 0.02f);        // the town street lamp pool (IndoorLights outdoors)
+                var (node, mat) = IndoorLights.MakePool(lamp.Model.Root, "ShipLightPool", new Color(1f, 0.52f, 0.14f), new Vector3(0.3f, 2.2f, 0.35f), poolRadius * radiusScale, 0.02f);        // the town street lamp pool (IndoorLights outdoors)
                 node.Position = lamp.Model.FlameLocal;
-                IndoorLights.SetShadows(mat, 16, 0.2f, 1.2f, 0.4f * h / 0.45f);                 // crisp shadows of the crew, the guns and the rigging
+                IndoorLights.SetShadows(mat, 16, 0.2f, 1.2f, 0.4f * h / 0.45f);
                 lamp.PoolNode = node; lamp.PoolMat = mat; lamp.PoolK = poolK; lamp.Pool = true;
             }
             set.Lamps.Add(lamp);

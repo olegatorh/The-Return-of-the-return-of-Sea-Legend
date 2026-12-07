@@ -74,7 +74,7 @@ void fragment() {
             q.Light.Pos = q.Pool.GlobalPosition;
             if (!on) continue;
             lit++;
-            q.HaloMat.SetShaderParameter("level", k * SeaNightDim.Boost);
+            q.HaloMat.SetShaderParameter("level", k * 0.3f * SeaNightDim.Boost);          // a faint halo only: a strong one added to the lit glass turned it white
             q.PoolMat.SetShaderParameter("gain", k * gain * 7f * SeaNightDim.Boost);
             q.PoolMat.SetShaderParameter("lpos", q.Pool.GlobalPosition);
             IndoorLights.SetTint(q.PoolMat, true);
@@ -122,21 +122,22 @@ void fragment() {
             var s1 = c.pos + new Vector3(0f, 1.95f, 0f) - c.outward * 0.15f; var e1 = s1 + c.outward * 1.6f;     // a wall up to above the head (not a bulwark): the lantern hangs on it
             float k1 = soup.Trace(s1.X, s1.Y, s1.Z, e1.X, e1.Y, e1.Z);
             if (k1 > 1f || Math.Abs(k1 - k0) * 1.6f > 0.35f) continue;
-            var wall = s0 + (e0 - s0) * k0;
+            var wall = s1 + (e1 - s1) * k1;                                                     // the wall at head height: the bracket is fixed there
             chosen.Add((new Vector3(wall.X, c.pos.Y, wall.Z), c.outward, c.pos.Y));
         }
         haloShader ??= new Shader { Code = HaloCode };
         foreach (var (wall, outward, floorY) in chosen)
         {
-            var hook = wall - outward * 0.02f + new Vector3(0f, 2.15f, 0f);
-            var model = CabinLantern.Build(loc, hook, outward);
+            float arm = CabinLantern.HalfWidth + 0.07f;                                         // the lantern hangs just clear of the wall
+            var hook = wall - outward * arm + new Vector3(0f, 2.1f, 0f);
+            var model = CabinLantern.Build(loc, hook, outward, arm);
             if (model == null) break;
             var pos = model.Root.ToGlobal(model.FlameLocal);
             var hm = new ShaderMaterial { Shader = haloShader, RenderPriority = 12 };
             hm.SetShaderParameter("size", 0.55f); hm.SetShaderParameter("level", 0f);
             var halo = new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One }, MaterialOverride = hm, Position = model.FlameLocal, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false, Name = "Halo" };
             model.Root.AddChild(halo);
-            var (pn, pm) = IndoorLights.MakePool(model.Root, "LanternPool", new Color(1f, 0.62f, 0.3f), new Vector3(0.25f, 1.1f, 0.3f), 5.5f, 0.025f);
+            var (pn, pm) = IndoorLights.MakePool(model.Root, "LanternPool", new Color(1f, 0.52f, 0.14f), new Vector3(0.25f, 1.1f, 0.3f), 5.5f, 0.025f);
             pm.SetShaderParameter("tex_k", 24f);                                                   // the night deck is almost black: the light must bring its texture back
             pn.Position = model.FlameLocal;
             IndoorLights.SetShadows(pm, 16, 0.18f, 1.2f, 0.4f);
