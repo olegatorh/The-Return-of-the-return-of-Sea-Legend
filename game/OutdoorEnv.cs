@@ -340,6 +340,7 @@ void fragment() { ALBEDO = fog_col.rgb; ALPHA = a * fog_col.a; }";
             if (SeaSurface.BoujieTexture("ocean_albedo.png") is { } ba) m.SetShaderParameter("albedo_tex", ba);
             m.SetShaderParameter("debug_depth", System.Environment.GetEnvironmentVariable("SEADOGS_WATERDBG") == "1" ? 1f : 0f);
             m.SetShaderParameter("use_screen", !far && !SeaSurface.NoScreen);
+            m.SetShaderParameter("use_ssr", System.Environment.GetEnvironmentVariable("SEADOGS_NOSSR") != "1");
             m.SetShaderParameter("detail", OnLand ? 1.9f : 1.0f);
             m.SetShaderParameter("shore_end", OnLand ? 0.6f : 2.2f);
             m.SetShaderParameter("shore_gain", OnLand ? 0.85f : 1.0f);

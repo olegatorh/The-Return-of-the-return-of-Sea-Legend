@@ -10,7 +10,7 @@
 #
 # Pictures: light_gallery\now\NN_name.png, light_gallery\approved\NN_name.png, sheet: light_gallery\sheet.png (git-ignored).
 # A new scene: add a line to $Scenes (a place the owner reported, e.g. the "gallery:" line of an F8 report, reports\<time>\state.txt: see docs/TESTING.md).
-param([int[]]$Only, [switch]$Approve, [switch]$List, [string[]]$Env = @(), [int]$Timeout = 300)
+param([string]$Only = "", [switch]$Approve, [switch]$List, [string[]]$Env = @(), [int]$Timeout = 300)
 
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $root 'light_gallery'
@@ -34,7 +34,8 @@ $Scenes = @(
 )
 
 function File-Of($s) { '{0:00}_{1}.png' -f $s.N, $s.Name }
-$sel = if ($Only) { $Scenes | Where-Object { $Only -contains $_.N } } else { $Scenes }
+$onlyN = @($Only -split "[,; ]+" | Where-Object { $_ } | ForEach-Object { [int]$_ })
+$sel = if ($onlyN.Count) { $Scenes | Where-Object { $onlyN -contains $_.N } } else { $Scenes }
 
 if ($List) { $Scenes | ForEach-Object { '{0,2}  {1,-20} mods={2}' -f $_.N, $_.Name, $_.Mods }; return }
 
