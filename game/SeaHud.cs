@@ -360,8 +360,14 @@ public partial class SeaHud : CanvasLayer
                 // the key that picks the icon
                 if (Active && i < 9)
                 {
-                    DrawStringOutline(font, new Vector2(x + 4, Top + 14), (i + 1).ToString(), HorizontalAlignment.Left, -1, 13, 4, Colors.Black);
-                    DrawString(font, new Vector2(x + 4, Top + 14), (i + 1).ToString(), HorizontalAlignment.Left, -1, 13, new Color(1f, 0.85f, 0.4f));
+                    // bottom left of the icon on a dark disc: at the top left the sails of the ship pictures ran through the digit (owner's report)
+                    var kp = new Vector2(x + 9, Top + Icon - 9);
+                    DrawCircle(kp, 7.5f, new Color(0f, 0f, 0f, 0.6f));
+                    string key = (i + 1).ToString();
+                    float kw = font.GetStringSize(key, HorizontalAlignment.Left, -1, 13).X;
+                    var at = new Vector2(kp.X - kw / 2, kp.Y + 4.5f);
+                    DrawStringOutline(font, at, key, HorizontalAlignment.Left, -1, 13, 4, Colors.Black);
+                    DrawString(font, at, key, HorizontalAlignment.Left, -1, 13, new Color(1f, 0.85f, 0.4f));
                 }
                 if (it.Count.Length > 0)
                 {
