@@ -220,6 +220,7 @@ public partial class Main : Node
         SeaView.LoadAiGunSettings(gs);          // settings.ini [game] AIPartialFire / AIPartialMinReady
         if (gs?.Get("NormalMaps") is { } nmv && nmv.Trim() == "0") GameAssets.NormalMaps = false;          // settings.ini [game] NormalMaps = 0: no relief maps on the location textures
         if (gs?.Get("HdTextures") is { } hdt && hdt.Trim() == "0") GameAssets.HdTextures = false;          // settings.ini [game] HdTextures = 0: the original low-res textures
+        if (gs?.Get("MapSlowShip") is { } msv && msv.Trim() == "0") WorldMapView.SlowShip = false;          // settings.ini [game] MapSlowShip = 0: the original fast map clock for a slow squadron
         if (gs?.Get("AutoGrass") is { } agv && agv.Trim() == "0") AutoGrass.Enabled = false;          // settings.ini [game] AutoGrass = 0: only the level's own grass maps
         if (gs?.Get("BattleFx") is { } bfv && bfv.Trim() == "0") BattleFx.Enabled = false;          // settings.ini [game] BattleFx = 0: the original gun smoke and hits
         if (gs?.Get("Parallax") is { } pxv && pxv.Trim() == "0") GameAssets.Parallax = false;          // settings.ini [game] Parallax = 0: relief only shaded, no depth

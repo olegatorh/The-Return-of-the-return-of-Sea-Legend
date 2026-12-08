@@ -313,6 +313,17 @@ public partial class WorldMapView : Node3D
 
     // ------------------------------------------------------------------ the player's ship (wdm_player_ship.cpp / wdm_ship.cpp)
     const float ShipMaxSpeed = 20f, ShipTurnSpeed = 1f, ShipIner = 2.5f, ShipBrake = 1.25f, ShipMaxTurn = 0.65f;
+
+    /// <summary>A slow squadron: sea.c sets worldMap.date.hourPerSec = 12.5 / (slowest ship speed x its sail share) x 4, so a ship with shot-away sails made the
+    /// map clock run at 50 game hours per second (a day in half a second). The port keeps the clock at most at <see cref="ClockCap"/> h/s (the map's own default,
+    /// worldmap_init.c) and slows the ship by the same factor instead: the same distance still costs the same game time. settings.ini [game] MapSlowShip = 0 /
+    /// env SEADOGS_MAPFASTCLOCK=1: the original fast clock.</summary>
+    public static bool SlowShip = System.Environment.GetEnvironmentVariable("SEADOGS_MAPFASTCLOCK") != "1";
+    public static readonly float ClockCap = float.TryParse(System.Environment.GetEnvironmentVariable("SEADOGS_MAPCLOCKCAP"), System.Globalization.NumberStyles.Float,
+        System.Globalization.CultureInfo.InvariantCulture, out var mcc) ? mcc : 4f;          // test hook: a tiny cap gives a slowed ship with a still clock
+    float ScriptHourPerSec => Root is { } r ? F(r, "date.hourPerSec", 4f) : 4f;
+    /// <summary>Share of its speed the player's ship moves at on the map (1 unless the squadron is slower than the clock cap allows).</summary>
+    float ShipSlow { get { float h = ScriptHourPerSec; return SlowShip && h > ClockCap ? ClockCap / h : 1f; } }
     const float SpeedOppositeWind = 0.8f, SpeedOverWind = 1.2f;
 
     /// <summary>The wind at a map point: direction (unit) and strength 0..1. The original (wdm_objects_wind.h) is a random smoothed field; this is a smooth deterministic stand-in.</summary>
@@ -343,7 +354,7 @@ public partial class WorldMapView : Node3D
         float limit = ShipMaxSpeed * Math.Max(sail, 0f);
         if (shipVel > limit) shipVel = limit;
         shipTurn = Math.Clamp(shipTurn, -ShipMaxTurn, ShipMaxTurn);
-        float move = shipVel * WindSpeedFactor(shipX, shipZ, shipAy) * dt;
+        float move = shipVel * WindSpeedFactor(shipX, shipZ, shipAy) * ShipSlow * dt;
         float nx = shipX + MathF.Sin(shipAy) * move, nz = shipZ + MathF.Cos(shipAy) * move, oldAy = shipAy;
         shipAy += shipTurn * dt;
         float k = Math.Min(ShipBrake * dt, 1f);
@@ -478,6 +489,7 @@ public partial class WorldMapView : Node3D
     {
         var root = Root!;
         float hps = F(root, "date.hourPerSec", 4f);
+        if (SlowShip && hps > ClockCap) hps = ClockCap;          // the slow squadron crawls instead (ShipSlow)
         secOfDay += dt * hps * 3600.0 + skipSec;
         int days = 0;
         while (secOfDay >= 86400.0) { secOfDay -= 86400.0; days++; AdvanceDay(root); }
